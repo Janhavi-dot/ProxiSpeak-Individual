@@ -1,115 +1,319 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { API_URL } from "./config.js";
+
+const CANVAS_WIDTH = 1000;
+const CANVAS_HEIGHT = 880;
+const AUDIO_RANGE = 100;
+const MOVE_SPEED_PX_PER_SEC = 180;
+const EMIT_INTERVAL_MS = 55;
 
 export default function OfficeCanvas({
+  roomId = "main-office",
   onPositionChange,
+  onRoomLayoutChange,
   otherAvatars = {},
 }) {
   const canvasRef = useRef(null);
   const backgroundCanvasRef = useRef(null);
   const backgroundReadyRef = useRef(false);
   const cachedRoomLayoutRef = useRef(null);
+  const cachedDprRef = useRef(1);
 
-  const [avatarX, setAvatarX] = useState(500);
-  const [avatarY, setAvatarY] = useState(590);
+  const avatarPosRef = useRef({ x: 500, y: 590 });
+  const otherAvatarsRef = useRef(otherAvatars);
+  const onPositionChangeRef = useRef(onPositionChange);
+  const onRoomLayoutChangeRef = useRef(onRoomLayoutChange);
+  const renderAvatarsRef = useRef(() => {});
 
   const [roomLayout, setRoomLayout] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [layoutMessage, setLayoutMessage] = useState("");
 
-useEffect(() => {
-  let cancelled = false;
+  useEffect(() => {
+    onPositionChangeRef.current = onPositionChange;
+  }, [onPositionChange]);
 
-  async function loadRoomLayout() {
+  useEffect(() => {
+    onRoomLayoutChangeRef.current = onRoomLayoutChange;
+  }, [onRoomLayoutChange]);
+
+  useEffect(() => {
+    otherAvatarsRef.current = otherAvatars;
+    renderAvatarsRef.current();
+  }, [otherAvatars]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setRoomLayout(null);
+    setLayoutMessage("");
+
+    async function loadRoomLayout() {
+      try {
+        const token = localStorage.getItem("token");
+        const response = await fetch(
+          `${API_URL}/api/room?roomId=${encodeURIComponent(roomId)}`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(errorData.message || "Failed to load office layout");
+        }
+
+        const room = await response.json();
+
+        if (!cancelled) {
+          setRoomLayout(room);
+          onRoomLayoutChangeRef.current?.(room);
+        }
+      } catch (error) {
+        console.error("Error loading office layout:", error);
+        if (!cancelled) {
+          setLayoutMessage(error.message || "Unable to load layout.");
+          onRoomLayoutChangeRef.current?.(null);
+        }
+      }
+    }
+
+    loadRoomLayout();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [roomId]);
+
+  // Save office layout to MongoDB
+  async function saveRoomLayout() {
+    if (!roomLayout || isSaving) return;
+
     try {
-      const response = await fetch("http://localhost:5000/api/room");
+      setIsSaving(true);
+      setLayoutMessage("");
+      const token = localStorage.getItem("token");
+
+      const response = await fetch(`${API_URL}/api/room`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          roomId,
+          width: roomLayout.width,
+          height: roomLayout.height,
+          furniture: roomLayout.furniture || [],
+          obstacles: roomLayout.obstacles || [],
+        }),
+      });
 
       if (!response.ok) {
-        throw new Error("Failed to load office layout");
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.message || "Failed to save office layout");
       }
 
-      const room = await response.json();
+      const result = await response.json();
 
-      if (!cancelled) {
-        setRoomLayout(room);
-        console.log("Office layout loaded:", room);
-      }
+      setRoomLayout(result.room);
+      onRoomLayoutChangeRef.current?.(result.room);
+      setLayoutMessage("Layout saved.");
     } catch (error) {
-      console.error("Error loading office layout:", error);
+      console.error("Error saving office layout:", error);
+      setLayoutMessage(error.message || "Failed to save layout.");
+    } finally {
+      setIsSaving(false);
     }
   }
 
-  loadRoomLayout();
-
-  return () => {
-    cancelled = true;
-  };
-}, []);
-
-// Save office layout to MongoDB
-async function saveRoomLayout() {
-  if (!roomLayout || isSaving) return;
-
-  try {
-    setIsSaving(true);
-
-    const response = await fetch("http://localhost:5000/api/room", {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        width: roomLayout.width,
-        height: roomLayout.height,
-        furniture: roomLayout.furniture || [],
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error("Failed to save office layout");
-    }
-
-    const result = await response.json();
-
-    setRoomLayout(result.room);
-    console.log("Office layout saved successfully:", result.room);
-  } catch (error) {
-    console.error("Error saving office layout:", error);
-  } finally {
-    setIsSaving(false);
-  }
-}
-
-  // Send the latest avatar position to App.jsx.
+  // Send initial position once on mount.
   useEffect(() => {
-    onPositionChange?.({ x: avatarX, y: avatarY });
-  }, [avatarX, avatarY, onPositionChange]);
+    onPositionChangeRef.current?.({ ...avatarPosRef.current });
+  }, [roomId]);
 
-  // Canvas drawing effect
+  const drawFrame = useCallback(() => {
+    const canvas = canvasRef.current;
+    const backgroundCanvas = backgroundCanvasRef.current;
+    if (!canvas || !backgroundCanvas) return;
+
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const avatarCtx = canvas.getContext("2d");
+    avatarCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    avatarCtx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    avatarCtx.drawImage(
+      backgroundCanvas,
+      0,
+      0,
+      CANVAS_WIDTH,
+      CANVAS_HEIGHT
+    );
+
+    const drawAvatar = (x, y, shirtColor, name, isNearby = false) => {
+      if (isNearby) {
+        avatarCtx.save();
+        avatarCtx.strokeStyle = "rgba(0, 194, 146, 0.7)";
+        avatarCtx.lineWidth = 2;
+        avatarCtx.beginPath();
+        avatarCtx.arc(x, y, 28, 0, Math.PI * 2);
+        avatarCtx.stroke();
+        avatarCtx.restore();
+      }
+
+      avatarCtx.save();
+      avatarCtx.translate(x, y);
+
+      // Shadow
+      avatarCtx.fillStyle = "rgba(0, 0, 0, 0.15)";
+      avatarCtx.beginPath();
+      avatarCtx.ellipse(0, 20, 11, 4, 0, 0, Math.PI * 2);
+      avatarCtx.fill();
+
+      // Legs
+      avatarCtx.fillStyle = "#34495e";
+      avatarCtx.fillRect(-6, 8, 5, 12);
+      avatarCtx.fillRect(1, 8, 5, 12);
+
+      // Shoes
+      avatarCtx.fillStyle = "#292929";
+      avatarCtx.fillRect(-8, 18, 7, 4);
+      avatarCtx.fillRect(1, 18, 7, 4);
+
+      // Arms
+      avatarCtx.strokeStyle = "#e8b58f";
+      avatarCtx.lineWidth = 5;
+      avatarCtx.lineCap = "round";
+      avatarCtx.beginPath();
+      avatarCtx.moveTo(-7, -3);
+      avatarCtx.lineTo(-11, 7);
+      avatarCtx.moveTo(7, -3);
+      avatarCtx.lineTo(11, 7);
+      avatarCtx.stroke();
+
+      // Body / shirt
+      avatarCtx.fillStyle = shirtColor;
+      avatarCtx.beginPath();
+      avatarCtx.roundRect(-8, -6, 16, 17, 4);
+      avatarCtx.fill();
+
+      // Neck
+      avatarCtx.fillStyle = "#e8b58f";
+      avatarCtx.fillRect(-3, -12, 6, 7);
+
+      // Face
+      avatarCtx.fillStyle = "#e8b58f";
+      avatarCtx.beginPath();
+      avatarCtx.ellipse(0, -17, 9, 10, 0, 0, Math.PI * 2);
+      avatarCtx.fill();
+
+      // Hair
+      avatarCtx.fillStyle = "#49352b";
+      avatarCtx.beginPath();
+      avatarCtx.arc(0, -19, 9, Math.PI, Math.PI * 2);
+      avatarCtx.fill();
+      avatarCtx.fillRect(-9, -20, 4, 8);
+
+      // Eyes
+      avatarCtx.fillStyle = "#292929";
+      avatarCtx.beginPath();
+      avatarCtx.arc(-3, -17, 1, 0, Math.PI * 2);
+      avatarCtx.arc(3, -17, 1, 0, Math.PI * 2);
+      avatarCtx.fill();
+
+      // Smile
+      avatarCtx.strokeStyle = "#7b493c";
+      avatarCtx.lineWidth = 1;
+      avatarCtx.beginPath();
+      avatarCtx.arc(0, -14, 3, 0.2, Math.PI - 0.2);
+      avatarCtx.stroke();
+
+      avatarCtx.restore();
+
+      // Username
+      avatarCtx.fillStyle = "#263747";
+      avatarCtx.font = "bold 13px Arial";
+      avatarCtx.textAlign = "center";
+      avatarCtx.fillText(name, x, y + 32);
+    };
+
+    const me = avatarPosRef.current;
+
+    // Subtle earshot proximity ring around local avatar
+    avatarCtx.save();
+    avatarCtx.fillStyle = "rgba(0, 194, 146, 0.06)";
+    avatarCtx.strokeStyle = "rgba(0, 143, 120, 0.35)";
+    avatarCtx.lineWidth = 1.5;
+    avatarCtx.setLineDash([6, 5]);
+    avatarCtx.beginPath();
+    avatarCtx.arc(me.x, me.y, AUDIO_RANGE, 0, Math.PI * 2);
+    avatarCtx.fill();
+    avatarCtx.stroke();
+    avatarCtx.restore();
+
+    drawAvatar(me.x, me.y, "#4169e1", "You");
+
+    // Draw avatars belonging to other connected users in this room
+    Object.entries(otherAvatarsRef.current).forEach(([, position], index) => {
+      if (
+        !position ||
+        !Number.isFinite(position.x) ||
+        !Number.isFinite(position.y)
+      ) {
+        return;
+      }
+
+      const distance = Math.hypot(position.x - me.x, position.y - me.y);
+      drawAvatar(
+        position.x,
+        position.y,
+        "#2eaa72",
+        position.name || `User ${index + 1}`,
+        distance <= AUDIO_RANGE
+      );
+    });
+  }, []);
+
+  useEffect(() => {
+    renderAvatarsRef.current = drawFrame;
+  }, [drawFrame]);
+
+  // Cached HiDPI background floor plan rendering effect
   useEffect(() => {
     const canvas = canvasRef.current;
-if (!canvas) return;
+    if (!canvas) return;
 
-const W = 1000;
-const H = 880;
+    const W = CANVAS_WIDTH;
+    const H = CANVAS_HEIGHT;
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
 
-if (canvas.width !== W || canvas.height !== H) {
-  canvas.width = W;
-  canvas.height = H;
-}
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+    }
 
-if (!backgroundCanvasRef.current) {
-  const background = document.createElement("canvas");
-  background.width = W;
-  background.height = H;
-  backgroundCanvasRef.current = background;
-}
+    if (!backgroundCanvasRef.current) {
+      backgroundCanvasRef.current = document.createElement("canvas");
+    }
 
-const backgroundCanvas = backgroundCanvasRef.current;
-const displayCtx = backgroundCanvas.getContext("2d");
-const avatarCtx = canvas.getContext("2d");
+    const backgroundCanvas = backgroundCanvasRef.current;
+    if (
+      backgroundCanvas.width !== Math.round(W * dpr) ||
+      backgroundCanvas.height !== Math.round(H * dpr)
+    ) {
+      backgroundCanvas.width = Math.round(W * dpr);
+      backgroundCanvas.height = Math.round(H * dpr);
+      backgroundReadyRef.current = false;
+    }
 
-const redrawBackground =
-  !backgroundReadyRef.current ||
-  cachedRoomLayoutRef.current !== roomLayout;
+    const displayCtx = backgroundCanvas.getContext("2d");
+    displayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const redrawBackground =
+      !backgroundReadyRef.current ||
+      cachedRoomLayoutRef.current !== roomLayout ||
+      cachedDprRef.current !== dpr;
 
     const C = {
       wall: "#34434a",
@@ -605,154 +809,191 @@ const redrawBackground =
   }
 });
 
-}
-
-  function drawAvatar(x, y, shirtColor, name) {
-  avatarCtx.save();
-avatarCtx.translate(x, y);
-
-  // Shadow
-  avatarCtx.fillStyle = "rgba(0, 0, 0, 0.15)";
-  avatarCtx.beginPath();
-  avatarCtx.ellipse(0, 20, 11, 4, 0, 0, Math.PI * 2);
-  avatarCtx.fill();
-
-  // Legs
-  avatarCtx.fillStyle = "#34495e";
-  avatarCtx.fillRect(-6, 8, 5, 12);
-  avatarCtx.fillRect(1, 8, 5, 12);
-
-  // Shoes
-  avatarCtx.fillStyle = "#292929";
-  avatarCtx.fillRect(-8, 18, 7, 4);
-  avatarCtx.fillRect(1, 18, 7, 4);
-
-  // Arms
-  avatarCtx.strokeStyle = "#e8b58f";
-  avatarCtx.lineWidth = 5;
-  avatarCtx.lineCap = "round";
-  avatarCtx.beginPath();
-  avatarCtx.moveTo(-7, -3);
-  avatarCtx.lineTo(-11, 7);
-  avatarCtx.moveTo(7, -3);
-  avatarCtx.lineTo(11, 7);
-  avatarCtx.stroke();
-
-  // Body / shirt
-  avatarCtx.fillStyle = shirtColor;
-  avatarCtx.beginPath();
-  avatarCtx.roundRect(-8, -6, 16, 17, 4);
-  avatarCtx.fill();
-
-  // Neck
-  avatarCtx.fillStyle = "#e8b58f";
-  avatarCtx.fillRect(-3, -12, 6, 7);
-
-  // Face
-avatarCtx.fillStyle = "#e8b58f";
-avatarCtx.beginPath();
-avatarCtx.ellipse(0, -17, 9, 10, 0, 0, Math.PI * 2);
-avatarCtx.fill();
-
-  // Hair
-  avatarCtx.fillStyle = "#49352b";
-  avatarCtx.beginPath();
-  avatarCtx.arc(0, -19, 9, Math.PI, Math.PI * 2);
-  avatarCtx.fill();
-  avatarCtx.fillRect(-9, -20, 4, 8);
-
-  // Eyes
-  avatarCtx.fillStyle = "#292929";
-  avatarCtx.beginPath();
-  avatarCtx.arc(-3, -17, 1, 0, Math.PI * 2);
-  avatarCtx.arc(3, -17, 1, 0, Math.PI * 2);
-  avatarCtx.fill();
-
-  // Smile
-  avatarCtx.strokeStyle = "#7b493c";
-  avatarCtx.lineWidth = 1;
-  avatarCtx.beginPath();
-  avatarCtx.arc(0, -14, 3, 0.2, Math.PI - 0.2);
-  avatarCtx.stroke();
-
-  avatarCtx.restore();
-
-  // Username
-  avatarCtx.fillStyle = "#263747";
-  avatarCtx.font = "bold 13px Arial";
-  avatarCtx.textAlign = "center";
-  avatarCtx.fillText(name, x, y + 32);
-}
-
-if (redrawBackground) {
-  backgroundReadyRef.current = true;
-  cachedRoomLayoutRef.current = roomLayout;
-}
-
-avatarCtx.clearRect(0, 0, W, H);
-avatarCtx.drawImage(backgroundCanvas, 0, 0);
-
-
-drawAvatar(avatarX, avatarY, "#4169e1", "You");
-
-    // Draw avatars belonging to other connected users
-Object.entries(otherAvatars).forEach(([id, position], index) => {
+// Render audio-blocking obstacles saved in MongoDB
+(roomLayout?.obstacles || []).forEach((obstacle) => {
   if (
-    !position ||
-    !Number.isFinite(position.x) ||
-    !Number.isFinite(position.y)
+    !Number.isFinite(obstacle.x) ||
+    !Number.isFinite(obstacle.y) ||
+    !Number.isFinite(obstacle.width) ||
+    !Number.isFinite(obstacle.height)
   ) {
     return;
   }
 
-  drawAvatar(
-    position.x,
-    position.y,
-    "#2eaa72",
-    `User ${index + 1}`
+  displayCtx.save();
+  displayCtx.fillStyle =
+    obstacle.blocksAudio === false
+      ? "rgba(120, 147, 143, 0.2)"
+      : "rgba(52, 67, 74, 0.45)";
+  displayCtx.fillRect(
+    obstacle.x,
+    obstacle.y,
+    obstacle.width,
+    obstacle.height
   );
+  displayCtx.strokeStyle =
+    obstacle.blocksAudio === false ? "#78938f" : "#063a3c";
+  displayCtx.lineWidth = 1.5;
+  displayCtx.setLineDash([4, 3]);
+  displayCtx.strokeRect(
+    obstacle.x,
+    obstacle.y,
+    obstacle.width,
+    obstacle.height
+  );
+  displayCtx.restore();
 });
-  }, [avatarX, avatarY, otherAvatars, roomLayout]);
 
-  // Keyboard Movements effect
+backgroundReadyRef.current = true;
+cachedRoomLayoutRef.current = roomLayout;
+cachedDprRef.current = dpr;
+}
+
+drawFrame();
+  }, [roomLayout, drawFrame]);
+
+  // Smooth 60 FPS keyboard movement loop with throttled position broadcasting
   useEffect(() => {
-    function handleKeyDown(event) {
+    const pressedKeys = new Set();
+    let rafId = null;
+    let lastTimestamp = null;
+    let lastEmitTimestamp = 0;
+    let hasPendingEmit = false;
+
+    const isEditableElement = (target) => {
+      if (!target || !(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target.isContentEditable
+      );
+    };
+
+    const MOVEMENT_KEYS = new Set([
+      "arrowup",
+      "w",
+      "arrowdown",
+      "s",
+      "arrowleft",
+      "a",
+      "arrowright",
+      "d",
+    ]);
+
+    const step = (timestamp) => {
+      if (lastTimestamp === null) {
+        lastTimestamp = timestamp;
+      }
+
+      const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000);
+      lastTimestamp = timestamp;
+
+      let vx = 0;
+      let vy = 0;
+      if (pressedKeys.has("arrowleft") || pressedKeys.has("a")) vx -= 1;
+      if (pressedKeys.has("arrowright") || pressedKeys.has("d")) vx += 1;
+      if (pressedKeys.has("arrowup") || pressedKeys.has("w")) vy -= 1;
+      if (pressedKeys.has("arrowdown") || pressedKeys.has("s")) vy += 1;
+
+      if (vx !== 0 || vy !== 0) {
+        if (vx !== 0 && vy !== 0) {
+          const inv = 1 / Math.SQRT2;
+          vx *= inv;
+          vy *= inv;
+        }
+
+        const current = avatarPosRef.current;
+        const nextX = Math.max(
+          65,
+          Math.min(935, current.x + vx * MOVE_SPEED_PX_PER_SEC * dt)
+        );
+        const nextY = Math.max(
+          65,
+          Math.min(805, current.y + vy * MOVE_SPEED_PX_PER_SEC * dt)
+        );
+
+        if (nextX !== current.x || nextY !== current.y) {
+          avatarPosRef.current = { x: nextX, y: nextY };
+          hasPendingEmit = true;
+          drawFrame();
+
+          if (timestamp - lastEmitTimestamp >= EMIT_INTERVAL_MS) {
+            lastEmitTimestamp = timestamp;
+            hasPendingEmit = false;
+            onPositionChangeRef.current?.({
+              x: Math.round(nextX),
+              y: Math.round(nextY),
+            });
+          }
+        }
+
+        rafId = window.requestAnimationFrame(step);
+      } else {
+        if (hasPendingEmit) {
+          hasPendingEmit = false;
+          const current = avatarPosRef.current;
+          onPositionChangeRef.current?.({
+            x: Math.round(current.x),
+            y: Math.round(current.y),
+          });
+        }
+        rafId = null;
+        lastTimestamp = null;
+      }
+    };
+
+    const ensureLoop = () => {
+      if (rafId === null) {
+        lastTimestamp = null;
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+
+    const handleKeyDown = (event) => {
+      if (isEditableElement(event.target)) return;
       const key = event.key.toLowerCase();
-
-      const movements = {
-        arrowup: [0, -10],
-        w: [0, -10],
-        arrowdown: [0, 10],
-        s: [0, 10],
-        arrowleft: [-10, 0],
-        a: [-10, 0],
-        arrowright: [10, 0],
-        d: [10, 0],
-      };
-
-      const movement = movements[key];
-      if (!movement) return;
+      if (!MOVEMENT_KEYS.has(key)) return;
 
       if (key.startsWith("arrow")) {
         event.preventDefault();
       }
 
-      const [dx, dy] = movement;
+      pressedKeys.add(key);
+      ensureLoop();
+    };
 
-      setAvatarX((x) => Math.max(65, Math.min(935, x + dx)));
-      setAvatarY((y) => Math.max(65, Math.min(805, y + dy)));
-    }
+    const handleKeyUp = (event) => {
+      pressedKeys.delete(event.key.toLowerCase());
+    };
+
+    const handleBlur = () => {
+      pressedKeys.clear();
+    };
 
     window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    window.addEventListener("blur", handleBlur);
 
     return () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
       window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+      window.removeEventListener("blur", handleBlur);
     };
-  }, []);
+  }, [drawFrame]);
 
   return (
   <>
     <div className="office-canvas-toolbar">
+  {layoutMessage && (
+    <span className="layout-status-message" role="status">
+      {layoutMessage}
+    </span>
+  )}
   <button
     className="save-layout-button"
     onClick={saveRoomLayout}

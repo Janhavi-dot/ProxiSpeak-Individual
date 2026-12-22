@@ -8,6 +8,22 @@ const userSchema = new mongoose.Schema(
       required: true,
       unique: true,
     },
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Account",
+      index: true,
+    },
+    userName: {
+      type: String,
+      trim: true,
+      default: "User",
+    },
+    roomId: {
+      type: String,
+      required: true,
+      default: "main-office",
+      index: true,
+    },
     position: {
       type: [Number],
       required: true,

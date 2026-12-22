@@ -1,13 +1,26 @@
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useState } from "react";
+import { useAuth } from "./AuthContext.jsx";
+import { API_URL } from "./config.js";
 import "./Auth.css";
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { status, login } = useAuth();
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+
+  const from = location.state?.from;
+  const redirectTarget = from
+    ? `${from.pathname || "/dashboard"}${from.search || ""}${from.hash || ""}`
+    : "/dashboard";
+
+  if (status === "authenticated") {
+    return <Navigate to={redirectTarget} replace />;
+  }
 
   const handleLogin = async (event) => {
     event.preventDefault();
@@ -21,7 +34,7 @@ export default function Login() {
     setLoading(true);
 
     try {
-      const response = await fetch("http://localhost:5000/api/auth/login", {
+      const response = await fetch(`${API_URL}/api/auth/login`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -35,10 +48,9 @@ export default function Login() {
         throw new Error(data.message || "Invalid email or password.");
       }
 
-      localStorage.setItem("token", data.token);
-      localStorage.setItem("user", JSON.stringify(data.user));
+      login(data.token, data.user);
 
-      navigate("/dashboard");
+      navigate(redirectTarget, { replace: true });
 
     } catch (err) {
       console.error("Login error:", err);

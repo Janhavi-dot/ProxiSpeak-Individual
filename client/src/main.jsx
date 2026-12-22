@@ -4,43 +4,53 @@ import {
   BrowserRouter,
   Routes,
   Route,
-  Navigate,
 } from "react-router-dom";
+import { AuthProvider } from "./AuthContext.jsx";
 import ProtectedRoute from "./ProtectedRoute.jsx";
 import App from "./App.jsx";
 import HomePage from "./HomePage.jsx";
 import Login from "./Login.jsx";
 import Signup from "./SignUp.jsx";
 import Dashboard from "./Dashboard.jsx";
+import NotFound from "./NotFound.jsx";
 import "./style.css";
 
 
 createRoot(document.getElementById("app")).render(
   <StrictMode>
-    <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-        <Route
-  path="/office"
-  element={
-    <ProtectedRoute>
-      <App />
-    </ProtectedRoute>
-  }
-/>
-
-<Route
-  path="/dashboard"
-  element={
-    <ProtectedRoute>
-      <Dashboard />
-    </ProtectedRoute>
-  }
-/>
-      </Routes>
-    </BrowserRouter>
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
+          <Route
+            path="/office"
+            element={
+              <ProtectedRoute>
+                <App />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/office/:roomId"
+            element={
+              <ProtectedRoute>
+                <App />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute>
+                <Dashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
   </StrictMode>
 );

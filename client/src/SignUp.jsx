@@ -1,15 +1,28 @@
 
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useState } from "react";
+import { useAuth } from "./AuthContext.jsx";
+import { API_URL } from "./config.js";
 import "./Auth.css";
 
 export default function Signup() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { status, login } = useAuth();
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  const from = location.state?.from;
+  const redirectTarget = from
+    ? `${from.pathname || "/dashboard"}${from.search || ""}${from.hash || ""}`
+    : "/dashboard";
+
+  if (status === "authenticated") {
+    return <Navigate to={redirectTarget} replace />;
+  }
 
   const handleSignup = async (event) => {
     event.preventDefault();
@@ -30,7 +43,7 @@ const [showConfirmPassword, setShowConfirmPassword] = useState(false);
     setLoading(true);
 
     try {
-      const response = await fetch("http://localhost:5000/api/auth/signup", {
+      const response = await fetch(`${API_URL}/api/auth/signup`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -49,10 +62,9 @@ const [showConfirmPassword, setShowConfirmPassword] = useState(false);
         throw new Error(data.message || "Unable to create account.");
       }
 
-      localStorage.setItem("token", data.token);
-      localStorage.setItem("user", JSON.stringify(data.user));
+      login(data.token, data.user);
 
-      navigate("/dashboard");
+      navigate(redirectTarget, { replace: true });
     } catch (err) {
       setError(err.message || "Something went wrong. Please try again.");
     } finally {
@@ -122,7 +134,7 @@ const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   </button>
 </div>
 
-<p className="password-hint">
+<p className="password-hint" id="password-hint">
   Password must be at least 8 characters long.
 </p>
 

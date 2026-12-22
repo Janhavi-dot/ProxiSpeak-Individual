@@ -16,6 +16,22 @@ const furnitureSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const obstacleSchema = new mongoose.Schema(
+  {
+    type: {
+      type: String,
+      trim: true,
+      default: "wall",
+    },
+    x: { type: Number, required: true, min: 0 },
+    y: { type: Number, required: true, min: 0 },
+    width: { type: Number, required: true, min: 0 },
+    height: { type: Number, required: true, min: 0 },
+    blocksAudio: { type: Boolean, default: true },
+  },
+  { _id: false }
+);
+
 const roomSchema = new mongoose.Schema(
   {
     roomId: {
@@ -38,6 +54,10 @@ const roomSchema = new mongoose.Schema(
     },
     furniture: {
       type: [furnitureSchema],
+      default: [],
+    },
+    obstacles: {
+      type: [obstacleSchema],
       default: [],
     },
   },

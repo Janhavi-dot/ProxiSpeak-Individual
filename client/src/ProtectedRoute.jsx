@@ -1,47 +1,20 @@
-import { useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
-
-const API_URL = "http://localhost:5000";
+import { Navigate, useLocation } from "react-router-dom";
+import { useAuth } from "./AuthContext.jsx";
 
 function ProtectedRoute({ children }) {
-  const [status, setStatus] = useState("checking");
-
-  useEffect(() => {
-    const token = localStorage.getItem("token");
-
-    if (!token) {
-      setStatus("unauthorized");
-      return;
-    }
-
-    fetch(`${API_URL}/api/auth/me`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    })
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error("Authentication failed");
-        }
-        return response.json();
-      })
-      .then((data) => {
-        localStorage.setItem("user", JSON.stringify(data.user));
-        setStatus("authorized");
-      })
-      .catch(() => {
-        localStorage.removeItem("token");
-        localStorage.removeItem("user");
-        setStatus("unauthorized");
-      });
-  }, []);
+  const { status } = useAuth();
+  const location = useLocation();
 
   if (status === "checking") {
-    return <p>Verifying login...</p>;
+    return (
+      <main className="route-loading">
+        <p>Verifying login...</p>
+      </main>
+    );
   }
 
-  if (status === "unauthorized") {
-    return <Navigate to="/login" replace />;
+  if (status !== "authenticated") {
+    return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
   return children;

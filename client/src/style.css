@@ -47,6 +47,16 @@ body {
   color: #52716F;
 }
 
+.section-heading p a {
+  color: #008F78;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.section-heading p a:hover {
+  text-decoration: underline;
+}
+
 /* Connection status and avatar count */
 .connection-status,
 .avatar-badge {
@@ -182,9 +192,15 @@ body {
   display: flex;
   justify-content: flex-end;
   align-items: center;
+  gap: 12px;
   padding: 12px 16px;
   background: #f7f5ef;
   border-bottom: 1px solid #d4e9e4;
+}
+
+.layout-status-message {
+  color: #063A3C;
+  font-size: 13px;
 }
 
 .save-layout-button {
@@ -259,6 +275,88 @@ body {
   background: #00c49a;
   border-radius: 50%;
   flex-shrink: 0;
+}
+
+.member-status-dot.offline {
+  background: #9bb1ad;
+}
+
+.member-item.offline {
+  color: #6b8581;
+}
+
+.members-group-label {
+  margin: 14px 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: #6b8581;
+}
+
+.app-header-left,
+.app-header-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.office-back-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 9px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background 0.2s ease;
+}
+
+.office-back-link:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.office-header-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #063A3C;
+  font-size: 13px;
+}
+
+.office-header-id code {
+  font-family: Consolas, monospace;
+  font-weight: 700;
+}
+
+.office-header-id button {
+  border: none;
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: #00C292;
+  color: #063A3C;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.office-header-id button:hover {
+  background: #FFF494;
+}
+
+.route-loading {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  color: #FFFFFF;
+  font-size: 15px;
 }
 
 /* Responsive layout */
