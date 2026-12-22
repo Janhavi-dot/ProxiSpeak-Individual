@@ -842,6 +842,13 @@
   font-size: 12px;
 }
 
+.office-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .office-visibility {
   display: inline-block;
   padding: 4px 9px;
@@ -850,6 +857,45 @@
   color: #008F78;
   font-size: 10px;
   text-transform: capitalize;
+}
+
+.office-member-count {
+  font-size: 11px;
+  color: #52716F;
+}
+
+.office-id-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid #D4E9E4;
+  border-radius: 12px;
+  background: #FFFFFF;
+  color: #063A3C;
+  font-size: 11px;
+}
+
+.office-id-badge code {
+  font-family: Consolas, monospace;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+
+.copy-office-id-button {
+  border: none;
+  border-radius: 8px;
+  padding: 2px 7px;
+  background: #E6F7F4;
+  color: #008F78;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.copy-office-id-button:hover {
+  background: #00C292;
+  color: #063A3C;
 }
 
 .enter-office-button {
@@ -1012,11 +1058,11 @@
   gap: 10px;
 }
 
-/* Join Office Modal */
+/* Join Office Modal (Teal Design System) */
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.6);
+  background: rgba(6, 58, 60, 0.65);
   backdrop-filter: blur(5px);
   display: flex;
   align-items: center;
@@ -1030,24 +1076,25 @@
   max-width: 420px;
   background: #ffffff;
   padding: 32px;
+  border: 1px solid #D4E9E4;
   border-radius: 18px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 20px 60px rgba(6, 58, 60, 0.2);
 }
 
 .modal-content h2 {
   margin: 0 0 10px;
-  color: #1e293b;
+  color: #063A3C;
 }
 
 .modal-content p {
-  color: #64748b;
+  color: #52716F;
   margin-bottom: 20px;
 }
 
 .modal-content input {
   width: 100%;
   padding: 13px 15px;
-  border: 1px solid #dbe2ea;
+  border: 1px solid #D4E9E4;
   border-radius: 10px;
   font-size: 15px;
   outline: none;
@@ -1056,8 +1103,8 @@
 }
 
 .modal-content input:focus {
-  border-color: #6366f1;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
+  border-color: #00C292;
+  box-shadow: 0 0 0 3px rgba(0, 194, 146, 0.14);
 }
 
 .modal-error {
@@ -1078,21 +1125,25 @@
   border-radius: 10px;
   border: none;
   cursor: pointer;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .modal-actions button:first-child {
-  background: #f1f5f9;
-  color: #475569;
+  background: #E6F7F4;
+  color: #063A3C;
+}
+
+.modal-actions button:first-child:hover {
+  background: #D4E9E4;
 }
 
 .modal-actions button:last-child {
-  background: #6366f1;
-  color: white;
+  background: #00C292;
+  color: #063A3C;
 }
 
 .modal-actions button:last-child:hover {
-  background: #4f46e5;
+  background: #FFF494;
 }
 
 .modal-actions button:disabled {
@@ -1110,8 +1161,8 @@
   width: 58px;
   height: 58px;
   border-radius: 16px;
-  background: #eef2ff;
-  color: #6366f1;
+  background: #E6F7F4;
+  color: #008F78;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1130,8 +1181,8 @@
 .join-office-header + form label {
   display: block;
   font-size: 14px;
-  font-weight: 600;
-  color: #334155;
+  font-weight: 700;
+  color: #063A3C;
   margin-bottom: 8px;
 }
 
@@ -1139,7 +1190,7 @@
   font-size: 13px;
   margin-top: -5px;
   margin-bottom: 20px !important;
-  color: #64748b;
+  color: #52716F;
 }
 
 /* Join Workspace Form */
@@ -1147,23 +1198,95 @@
   width: 100%;
   box-sizing: border-box;
   padding: 13px 14px;
-  border: 1px solid #dbe2ea;
+  border: 1px solid #D4E9E4;
   border-radius: 10px;
-  background: #f8fafc;
-  color: #1e293b;
+  background: #F7FAF9;
+  color: #063A3C;
   font-size: 15px;
   letter-spacing: 1px;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 .join-office-header + form input:focus {
-  border-color: #6366f1;
+  border-color: #00C292;
   background: #ffffff;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
+  box-shadow: 0 0 0 3px rgba(0, 194, 146, 0.14);
   outline: none;
 }
 
 .join-office-header + form input::placeholder {
-  color: #94a3b8;
+  color: #78938F;
   letter-spacing: normal;
+}
+
+/* ===== Dark Theme Toggle ===== */
+.dashboard-page.dark-theme {
+  background: #0b1f20;
+  color: #e6f7f4;
+}
+
+.dashboard-page.dark-theme .dashboard-topbar {
+  border-bottom-color: #1f4746;
+}
+
+.dashboard-page.dark-theme .theme-button {
+  background: #133233;
+  border-color: #245655;
+  color: #fff494;
+}
+
+.dashboard-page.dark-theme .dashboard-panel,
+.dashboard-page.dark-theme .welcome-banner {
+  background: #102a2b;
+  border-color: #1f4746;
+}
+
+.dashboard-page.dark-theme .task-panel,
+.dashboard-page.dark-theme .time-panel {
+  background: #133233;
+}
+
+.dashboard-page.dark-theme .office-card,
+.dashboard-page.dark-theme .workspace-status {
+  background: #0d2324;
+  border-color: #1f4746;
+  color: #d7efea;
+}
+
+.dashboard-page.dark-theme .welcome-copy h1,
+.dashboard-page.dark-theme .panel-heading h2,
+.dashboard-page.dark-theme .office-card h3,
+.dashboard-page.dark-theme .news-item h3 {
+  color: #ffffff;
+}
+
+.dashboard-page.dark-theme .welcome-copy > p:not(.dashboard-eyebrow),
+.dashboard-page.dark-theme .panel-heading p,
+.dashboard-page.dark-theme .office-card p,
+.dashboard-page.dark-theme .office-member-count,
+.dashboard-page.dark-theme .task-item,
+.dashboard-page.dark-theme .news-item p,
+.dashboard-page.dark-theme .dashboard-footer,
+.dashboard-page.dark-theme .empty-offices {
+  color: #9ec0ba;
+}
+
+.dashboard-page.dark-theme .task-item,
+.dashboard-page.dark-theme .news-item {
+  border-color: #1f4746;
+}
+
+.dashboard-page.dark-theme .office-id-badge {
+  background: #133233;
+  border-color: #245655;
+  color: #e6f7f4;
+}
+
+.dashboard-page.dark-theme .copy-office-id-button {
+  background: #1a4745;
+  color: #00c292;
+}
+
+.dashboard-page.dark-theme .dashboard-highlight {
+  background: #e9dc68;
 }

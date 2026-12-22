@@ -1,8 +1,35 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
+import { useAuth } from "./AuthContext.jsx";
 import "./Dashboard.css";
 
+const DEFAULT_TASKS = [
+  { id: "join-workspace", label: "Join your virtual workspace", done: false },
+  { id: "connect-team", label: "Connect with your teammates", done: false },
+  { id: "test-audio", label: "Test proximity audio", done: false },
+  { id: "explore-office", label: "Explore the office environment", done: false },
+];
+
+const TASKS_STORAGE_KEY = "proxispeak_dashboard_tasks";
+const THEME_STORAGE_KEY = "proxispeak_theme";
+
+function loadSavedTasks() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TASKS_STORAGE_KEY) || "null");
+    if (Array.isArray(saved) && saved.length === DEFAULT_TASKS.length) {
+      return DEFAULT_TASKS.map((task) => {
+        const match = saved.find((item) => item.id === task.id);
+        return match ? { ...task, done: Boolean(match.done) } : task;
+      });
+    }
+  } catch {
+    // Ignore malformed localStorage entries.
+  }
+  return DEFAULT_TASKS;
+}
+
 export default function Dashboard() {
+  const { user, token, logout } = useAuth();
   const [offices, setOffices] = useState([]);
   const [loadingOffices, setLoadingOffices] = useState(true);
   const [officeError, setOfficeError] = useState("");
@@ -16,20 +43,57 @@ export default function Dashboard() {
   const [joinOfficeId, setJoinOfficeId] = useState("");
   const [joiningOffice, setJoiningOffice] = useState(false);
   const [joinOfficeError, setJoinOfficeError] = useState("");
-  const [completedTasks, setCompletedTasks] = useState(0);
+  const [tasks, setTasks] = useState(loadSavedTasks);
+  const [darkTheme, setDarkTheme] = useState(
+    () => localStorage.getItem(THEME_STORAGE_KEY) === "dark"
+  );
+  const [copiedOfficeId, setCopiedOfficeId] = useState("");
 
   const navigate = useNavigate();
 
-  const user = JSON.parse(localStorage.getItem("user") || "null");
   const userName = user?.name || "User";
   const userEmail = user?.email || "";
   const userInitial = userName.charAt(0).toUpperCase();
+  const completedTasks = tasks.filter((task) => task.done).length;
+
+  useEffect(() => {
+    localStorage.setItem(THEME_STORAGE_KEY, darkTheme ? "dark" : "light");
+  }, [darkTheme]);
+
+  useEffect(() => {
+    localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(tasks));
+  }, [tasks]);
+
+  useEffect(() => {
+    if (!showCreateOffice && !showJoinOffice) return;
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setShowCreateOffice(false);
+        setShowJoinOffice(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showCreateOffice, showJoinOffice]);
+
+  const handleCopyOfficeId = async (officeId) => {
+    if (!officeId) return;
+    try {
+      await navigator.clipboard.writeText(officeId);
+      setCopiedOfficeId(officeId);
+      window.setTimeout(() => {
+        setCopiedOfficeId((current) => (current === officeId ? "" : current));
+      }, 1800);
+    } catch (error) {
+      console.error("Failed to copy Office ID:", error);
+    }
+  };
 
   useEffect(() => {
     const fetchOffices = async () => {
       try {
-        const token = localStorage.getItem("token");
-
         const response = await fetch("http://localhost:5000/api/offices", {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -52,11 +116,10 @@ export default function Dashboard() {
     };
 
     fetchOffices();
-  }, []);
+  }, [token]);
 
   const handleLogout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
+    logout();
     navigate("/login", { replace: true });
   };
 
@@ -167,14 +230,16 @@ export default function Dashboard() {
     }
   };
 
-  const handleTaskToggle = (checked) => {
-    setCompletedTasks((prev) =>
-      Math.min(4, Math.max(0, checked ? prev + 1 : prev - 1))
+  const handleTaskToggle = (taskId) => {
+    setTasks((previous) =>
+      previous.map((task) =>
+        task.id === taskId ? { ...task, done: !task.done } : task
+      )
     );
   };
 
   return (
-    <div className="dashboard-page">
+    <div className={darkTheme ? "dashboard-page dark-theme" : "dashboard-page"}>
       {/* Left Sidebar */}
       <aside className="dashboard-sidebar">
         <Link to="/" className="dashboard-logo">
@@ -186,28 +251,24 @@ export default function Dashboard() {
             <span>▦</span> Dashboard
           </Link>
 
-          <a href="#news" className="sidebar-link">
-            <span>◈</span> News & Events
+          <a href="#offices" className="sidebar-link">
+            <span>⊞</span> My Offices
           </a>
 
-          <a href="#messages" className="sidebar-link">
-            <span>✉</span> Messages
-          </a>
-
-          <Link to="/office" className="sidebar-link">
+          <Link to="/office/main-office" className="sidebar-link">
             <span>⌂</span> Virtual Office
           </Link>
 
           <a href="#tasks" className="sidebar-link">
             <span>✓</span> My Tasks
           </a>
+
+          <a href="#news" className="sidebar-link">
+            <span>◈</span> News &amp; Updates
+          </a>
         </nav>
 
         <div className="sidebar-bottom">
-          <div className="sidebar-link">
-            <span>⚙</span> Settings
-          </div>
-
           <div className="sidebar-profile">
             <div className="profile-avatar">{userInitial}</div>
             <div>
@@ -234,10 +295,11 @@ export default function Dashboard() {
             <button
               className="theme-button"
               type="button"
-              aria-label="Theme preview"
-              title="Theme preview"
+              aria-label={darkTheme ? "Switch to light mode" : "Switch to dark mode"}
+              title={darkTheme ? "Switch to light mode" : "Switch to dark mode"}
+              onClick={() => setDarkTheme((prev) => !prev)}
             >
-              ☼
+              {darkTheme ? "☽" : "☼"}
             </button>
           </div>
         </header>
@@ -268,7 +330,7 @@ export default function Dashboard() {
             </section>
 
             {/* My Offices */}
-            <section className="dashboard-panel offices-panel">
+            <section className="dashboard-panel offices-panel" id="offices">
               <div className="panel-heading">
                 <div>
                   <h2>My Offices</h2>
@@ -316,9 +378,28 @@ export default function Dashboard() {
 
                         <p>{office.description || "Your virtual workspace"}</p>
 
-                        <span className="office-visibility">
-                          {office.visibility}
-                        </span>
+                        <div className="office-card-meta">
+                          <span className="office-visibility">
+                            {office.visibility}
+                          </span>
+                          <span className="office-member-count">
+                            {office.members?.length || 1} member(s)
+                          </span>
+                          {office.officeId && (
+                            <span className="office-id-badge">
+                              ID: <code>{office.officeId}</code>
+                              <button
+                                type="button"
+                                className="copy-office-id-button"
+                                onClick={() => handleCopyOfficeId(office.officeId)}
+                              >
+                                {copiedOfficeId === office.officeId
+                                  ? "Copied"
+                                  : "Copy"}
+                              </button>
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       <button
@@ -326,7 +407,7 @@ export default function Dashboard() {
                         type="button"
                         onClick={() =>
                           navigate(
-                            `/office?roomId=${encodeURIComponent(office.roomId)}`
+                            `/office/${encodeURIComponent(office.roomId)}`
                           )
                         }
                       >
@@ -343,7 +424,9 @@ export default function Dashboard() {
               <div className="panel-heading">
                 <div>
                   <h2>To-do List</h2>
-                  <p>{completedTasks} of 4 tasks completed</p>
+                  <p>
+                    {completedTasks} of {tasks.length} tasks completed
+                  </p>
                 </div>
                 <span className="panel-icon">✓</span>
               </div>
@@ -351,42 +434,21 @@ export default function Dashboard() {
               <div className="task-progress">
                 <span
                   style={{
-                    width: `${(completedTasks / 4) * 100}%`,
+                    width: `${(completedTasks / tasks.length) * 100}%`,
                   }}
                 ></span>
               </div>
 
-              <label className="task-item">
-                <input
-                  type="checkbox"
-                  onChange={(e) => handleTaskToggle(e.target.checked)}
-                />
-                <span>Join your virtual workspace</span>
-              </label>
-
-              <label className="task-item">
-                <input
-                  type="checkbox"
-                  onChange={(e) => handleTaskToggle(e.target.checked)}
-                />
-                <span>Connect with your teammates</span>
-              </label>
-
-              <label className="task-item">
-                <input
-                  type="checkbox"
-                  onChange={(e) => handleTaskToggle(e.target.checked)}
-                />
-                <span>Test proximity audio</span>
-              </label>
-
-              <label className="task-item">
-                <input
-                  type="checkbox"
-                  onChange={(e) => handleTaskToggle(e.target.checked)}
-                />
-                <span>Explore the office environment</span>
-              </label>
+              {tasks.map((task) => (
+                <label className="task-item" key={task.id}>
+                  <input
+                    type="checkbox"
+                    checked={task.done}
+                    onChange={() => handleTaskToggle(task.id)}
+                  />
+                  <span>{task.label}</span>
+                </label>
+              ))}
             </section>
 
             {/* Highlight Card */}
@@ -465,11 +527,14 @@ export default function Dashboard() {
         >
           <div
             className="modal-content"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="join-office-title"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="join-office-header">
               <div className="join-office-icon">⌂</div>
-              <h2>Join a Workspace</h2>
+              <h2 id="join-office-title">Join a Workspace</h2>
               <p>Connect with your team in their virtual office.</p>
             </div>
 
@@ -485,7 +550,8 @@ export default function Dashboard() {
                 type="text"
                 placeholder="e.g. E21C5181"
                 value={joinOfficeId}
-onChange={(e) => setJoinOfficeId(e.target.value.trim().toUpperCase())}                autoComplete="off"
+                onChange={(e) => setJoinOfficeId(e.target.value.trim().toUpperCase())}
+                autoComplete="off"
               />
 
               <p className="join-office-hint">
@@ -493,7 +559,7 @@ onChange={(e) => setJoinOfficeId(e.target.value.trim().toUpperCase())}          
               </p>
 
               {joinOfficeError && (
-                <p className="modal-error">{joinOfficeError}</p>
+                <p className="modal-error" role="alert">{joinOfficeError}</p>
               )}
 
               <div className="modal-actions">
@@ -519,11 +585,24 @@ onChange={(e) => setJoinOfficeId(e.target.value.trim().toUpperCase())}          
 
       {/* Create Office Modal */}
       {showCreateOffice && (
-        <div className="office-modal-overlay">
-          <div className="office-modal">
+        <div
+          className="office-modal-overlay"
+          onClick={() => {
+            setShowCreateOffice(false);
+            setCreateOfficeError("");
+          }}
+        >
+          <div
+            className="office-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-office-title"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               type="button"
               className="office-modal-close"
+              aria-label="Close modal"
               onClick={() => {
                 setShowCreateOffice(false);
                 setCreateOfficeError("");
@@ -532,15 +611,16 @@ onChange={(e) => setJoinOfficeId(e.target.value.trim().toUpperCase())}          
               ×
             </button>
 
-            <h2>Create a New Office</h2>
+            <h2 id="create-office-title">Create a New Office</h2>
 
             <p className="office-modal-subtitle">
               Set up your own persistent virtual workspace.
             </p>
 
             <form onSubmit={handleCreateOffice}>
-              <label>Office Name</label>
+              <label htmlFor="create-office-name">Office Name</label>
               <input
+                id="create-office-name"
                 type="text"
                 placeholder="Enter office name"
                 value={officeName}
@@ -548,15 +628,17 @@ onChange={(e) => setJoinOfficeId(e.target.value.trim().toUpperCase())}          
                 required
               />
 
-              <label>Description</label>
+              <label htmlFor="create-office-description">Description</label>
               <textarea
+                id="create-office-description"
                 placeholder="Describe your workspace"
                 value={officeDescription}
                 onChange={(e) => setOfficeDescription(e.target.value)}
               />
 
-              <label>Office Visibility</label>
+              <label htmlFor="create-office-visibility">Office Visibility</label>
               <select
+                id="create-office-visibility"
                 value={officeVisibility}
                 onChange={(e) => setOfficeVisibility(e.target.value)}
               >
@@ -565,7 +647,7 @@ onChange={(e) => setJoinOfficeId(e.target.value.trim().toUpperCase())}          
               </select>
 
               {createOfficeError && (
-                <p className="office-error">{createOfficeError}</p>
+                <p className="office-error" role="alert">{createOfficeError}</p>
               )}
 
               <button

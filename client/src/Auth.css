@@ -292,27 +292,6 @@
   text-align: center;
 }
 
-/* Mobile responsiveness */
-
-@media (max-width: 480px) {
-  .auth-page {
-    padding: 25px 15px;
-  }
-
-  .auth-card,
-  .signup-card {
-    padding: 27px 22px;
-    border-radius: 16px;
-  }
-
-  .auth-card h1 {
-    font-size: 26px;
-  }
-
-  .auth-brand {
-    font-size: 24px;
-
-    
 /* Authentication error messages */
 .auth-error {
   background: #FFF1F0;
@@ -334,5 +313,24 @@
   box-shadow: none;
 }
 
+/* Mobile responsiveness */
+
+@media (max-width: 480px) {
+  .auth-page {
+    padding: 25px 15px;
+  }
+
+  .auth-card,
+  .signup-card {
+    padding: 27px 22px;
+    border-radius: 16px;
+  }
+
+  .auth-card h1 {
+    font-size: 26px;
+  }
+
+  .auth-brand {
+    font-size: 24px;
   }
 }

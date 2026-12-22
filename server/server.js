@@ -1,5 +1,5 @@
 import Account from "./models/Account.js";
-import Office from "./models/Office.js";
+import Office from "./models/office.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
@@ -158,10 +158,117 @@ app.post("/api/auth/login", async (req, res) => {
   }
 });
 
-// Save or update the office layout
-app.put("/api/room", async (req, res) => {
+// Verify authentication token
+const authenticateToken = (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  const token = authHeader?.split(" ")[1];
+
+  if (!token) {
+    return res.status(401).json({
+      message: "Authentication required.",
+    });
+  }
+
+  jwt.verify(token, process.env.JWT_SECRET, (error, decoded) => {
+    if (error) {
+      return res.status(403).json({
+        message: "Invalid or expired token.",
+      });
+    }
+
+    req.userId = decoded.id;
+    next();
+  });
+};
+
+// Check whether the user can access a given room layout.
+const canAccessRoom = async (roomId, userId) => {
+  if (roomId === "main-office") {
+    return { allowed: true };
+  }
+
+  const office = await Office.findOne({ roomId }).select("members owner").lean();
+  if (!office) {
+    return { allowed: false, status: 404, message: "Office not found." };
+  }
+
+  const isMember =
+    office.owner?.toString() === userId ||
+    office.members?.some((memberId) => memberId.toString() === userId);
+
+  if (!isMember) {
+    return {
+      allowed: false,
+      status: 403,
+      message: "You are not a member of this office.",
+    };
+  }
+
+  return { allowed: true };
+};
+
+// Load the office layout (including furniture and audio-blocking obstacles)
+app.get("/api/room", authenticateToken, async (req, res) => {
   try {
-    const { width, height, furniture, obstacles } = req.body;
+    const requestedRoomId =
+      typeof req.query.roomId === "string" && req.query.roomId.trim()
+        ? req.query.roomId.trim()
+        : "main-office";
+
+    const access = await canAccessRoom(requestedRoomId, req.userId);
+    if (!access.allowed) {
+      return res.status(access.status).json({ message: access.message });
+    }
+
+    const room = await Room.findOneAndUpdate(
+      { roomId: requestedRoomId },
+      {
+        $setOnInsert: {
+          roomId: requestedRoomId,
+          width: 1000,
+          height: 880,
+          furniture: [],
+          obstacles: [],
+        },
+      },
+      {
+        new: true,
+        upsert: true,
+        setDefaultsOnInsert: true,
+      }
+    ).lean();
+
+    return res.json(room);
+  } catch (error) {
+    console.error("Error loading office layout:", error);
+    return res.status(500).json({
+      message: "Failed to load office layout.",
+    });
+  }
+});
+
+// Save or update the office layout
+app.put("/api/room", authenticateToken, async (req, res) => {
+  try {
+    const {
+      roomId: bodyRoomId,
+      width,
+      height,
+      furniture,
+      obstacles = [],
+    } = req.body;
+
+    const targetRoomId =
+      typeof bodyRoomId === "string" && bodyRoomId.trim()
+        ? bodyRoomId.trim()
+        : typeof req.query.roomId === "string" && req.query.roomId.trim()
+        ? req.query.roomId.trim()
+        : "main-office";
+
+    const access = await canAccessRoom(targetRoomId, req.userId);
+    if (!access.allowed) {
+      return res.status(access.status).json({ message: access.message });
+    }
 
     if (
       !Number.isFinite(width) ||
@@ -176,7 +283,7 @@ app.put("/api/room", async (req, res) => {
     }
 
     const room = await Room.findOneAndUpdate(
-      { roomId: "main-office" },
+      { roomId: targetRoomId },
       {
         $set: {
           width,
@@ -212,29 +319,6 @@ const io = new Server(httpServer, {
   },
 });
 
-// Verify authentication token
-const authenticateToken = (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  const token = authHeader?.split(" ")[1];
-
-  if (!token) {
-    return res.status(401).json({
-      message: "Authentication required.",
-    });
-  }
-
-  jwt.verify(token, process.env.JWT_SECRET, (error, decoded) => {
-    if (error) {
-      return res.status(403).json({
-        message: "Invalid or expired token.",
-      });
-    }
-
-    req.userId = decoded.id;
-    next();
-  });
-};
-
 // Create a new persistent office
 app.post("/api/offices", authenticateToken, async (req, res) => {
   let roomId;
@@ -266,6 +350,7 @@ app.post("/api/offices", authenticateToken, async (req, res) => {
       width: 1000,
       height: 880,
       furniture: [],
+      obstacles: [],
     });
 
     // Create the office and make its creator the owner and first member.
@@ -330,6 +415,12 @@ app.get(
 
       return res.json({
         success: true,
+        office: {
+          name: office.name,
+          officeId: office.officeId,
+          roomId: office.roomId,
+          visibility: office.visibility,
+        },
         members: office.members,
       });
     } catch (error) {
@@ -469,41 +560,99 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-io.on("connection", (socket) => {
-  console.log("User connected:", socket.id);
+// Authenticate Socket.IO connections with JWT and attach account identity.
+io.use(async (socket, next) => {
+  try {
+    const authHeader = socket.handshake.headers?.authorization;
+    const headerToken = authHeader?.startsWith("Bearer ")
+      ? authHeader.split(" ")[1]
+      : null;
+    const token = socket.handshake.auth?.token || headerToken;
 
-  // Send the positions of currently connected users to all clients.
-  async function broadcastConnectedUsers() {
-    try {
-      const connectedSockets = await io.fetchSockets();
-      const connectedIds = connectedSockets.map((connectedSocket) => connectedSocket.id);
-
-      const users = await User.find({
-        socketId: { $in: connectedIds },
-      })
-        .select("socketId position -_id")
-        .lean();
-
-      const avatars = users
-        .filter(
-          (user) =>
-            user.position &&
-            user.position.length === 2 &&
-            user.position.every(Number.isFinite)
-        )
-        .map((user) => ({
-          id: user.socketId,
-          x: user.position[0],
-          y: user.position[1],
-        }));
-
-      io.emit("connected-users", avatars);
-    } catch (error) {
-      console.error("Failed to broadcast connected users:", error.message);
+    if (!token || typeof token !== "string") {
+      return next(new Error("Authentication required."));
     }
-  }
 
-  // Check whether two users are within 100 pixels.
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const account = await Account.findById(decoded.id)
+      .select("_id name")
+      .lean();
+
+    if (!account) {
+      return next(new Error("Account not found."));
+    }
+
+    socket.data.userId = account._id.toString();
+    socket.data.userName = account.name || "User";
+    return next();
+  } catch (error) {
+    return next(new Error("Invalid or expired token."));
+  }
+});
+
+io.on("connection", (socket) => {
+  console.log("User connected:", socket.id, `(${socket.data.userName})`);
+
+  // Default every socket to main-office until it explicitly joins another room.
+  socket.data.roomId = "main-office";
+  void socket.join("main-office");
+
+  const getCurrentRoomId = () => socket.data.roomId || "main-office";
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+  // Join a specific office room and isolate presence/audio to that room.
+  socket.on("join-room", async ({ roomId } = {}, callback) => {
+    const respond =
+      typeof callback === "function" ? callback : () => {};
+
+    const nextRoomId =
+      typeof roomId === "string" && roomId.trim()
+        ? roomId.trim()
+        : "main-office";
+    const previousRoomId = getCurrentRoomId();
+
+    try {
+      const access = await canAccessRoom(nextRoomId, socket.data.userId);
+      if (!access.allowed) {
+        respond({
+          success: false,
+          message: access.message || "You do not have access to this room.",
+        });
+        return;
+      }
+
+      if (previousRoomId !== nextRoomId) {
+        await socket.leave(previousRoomId);
+        socket.to(previousRoomId).emit("user-left", socket.id);
+      }
+
+      socket.data.roomId = nextRoomId;
+      await socket.join(nextRoomId);
+
+      await User.findOneAndUpdate(
+        { socketId: socket.id },
+        {
+          $set: {
+            roomId: nextRoomId,
+            userId: socket.data.userId,
+            userName: socket.data.userName,
+          },
+          $setOnInsert: {
+            socketId: socket.id,
+            position: [500, 590],
+          },
+        },
+        { upsert: true, runValidators: true }
+      );
+
+      respond({ success: true, roomId: nextRoomId });
+    } catch (error) {
+      console.error("Failed to join room:", error.message);
+      respond({ success: false, message: "Failed to join room." });
+    }
+  });
+
+  // Check whether two users are in the same room and within 100 pixels.
   async function areUsersNearby(targetSocketId) {
     if (
       typeof targetSocketId !== "string" ||
@@ -512,7 +661,10 @@ io.on("connection", (socket) => {
       return false;
     }
 
+    const roomId = getCurrentRoomId();
+
     const users = await User.find({
+      roomId,
       socketId: { $in: [socket.id, targetSocketId] },
     })
       .select("socketId position")
@@ -590,21 +742,23 @@ io.on("connection", (socket) => {
     }
   );
 
-  // Send only currently connected users for avatar display.
+  // Send only currently connected users in the same room for avatar display.
   socket.on("get-connected-users", async (callback) => {
     const respond =
       typeof callback === "function" ? callback : () => {};
 
     try {
-      const connectedSockets = await io.fetchSockets();
+      const roomId = getCurrentRoomId();
+      const connectedSockets = await io.in(roomId).fetchSockets();
       const connectedIds = connectedSockets
         .map((connectedSocket) => connectedSocket.id)
         .filter((id) => id !== socket.id);
 
       const users = await User.find({
+        roomId,
         socketId: { $in: connectedIds },
       })
-        .select("socketId position -_id")
+        .select("socketId userId userName position -_id")
         .lean();
 
       respond({
@@ -618,6 +772,8 @@ io.on("connection", (socket) => {
           )
           .map((user) => ({
             id: user.socketId,
+            userId: user.userId ? user.userId.toString() : null,
+            name: user.userName || "User",
             x: user.position[0],
             y: user.position[1],
           })),
@@ -628,14 +784,16 @@ io.on("connection", (socket) => {
     }
   });
 
-  // Send current nearby users to the requesting client.
+  // Send current nearby connected users in the same room using MongoDB $near.
   socket.on("get-nearby-users", async (callback) => {
     const respond =
       typeof callback === "function" ? callback : () => {};
 
     try {
+      const roomId = getCurrentRoomId();
       const currentUser = await User.findOne({
         socketId: socket.id,
+        roomId,
       })
         .select("position")
         .lean();
@@ -645,20 +803,32 @@ io.on("connection", (socket) => {
         return;
       }
 
+      const connectedSockets = await io.in(roomId).fetchSockets();
+      const connectedIds = connectedSockets
+        .map((connectedSocket) => connectedSocket.id)
+        .filter((id) => id !== socket.id);
+
+      if (connectedIds.length === 0) {
+        respond({ success: true, users: [] });
+        return;
+      }
+
       const nearbyUsers = await User.find({
-        socketId: { $ne: socket.id },
+        roomId,
+        socketId: { $in: connectedIds },
         position: {
           $near: currentUser.position,
           $maxDistance: 100,
         },
       })
-        .select("socketId position -_id")
+        .select("socketId userName position -_id")
         .lean();
 
       respond({
         success: true,
         users: nearbyUsers.map((user) => ({
           id: user.socketId,
+          name: user.userName || "User",
           x: user.position[0],
           y: user.position[1],
         })),
@@ -674,7 +844,7 @@ io.on("connection", (socket) => {
     }
   });
 
-  // Save avatar position and synchronize it with other clients.
+  // Save avatar position and synchronize it with other clients in the same room.
   socket.on("avatar-move", async (position) => {
     if (
       !position ||
@@ -684,12 +854,19 @@ io.on("connection", (socket) => {
       return;
     }
 
+    const roomId = getCurrentRoomId();
+    const x = Math.round(clamp(position.x, 0, 1000));
+    const y = Math.round(clamp(position.y, 0, 880));
+
     try {
       await User.findOneAndUpdate(
         { socketId: socket.id },
         {
           $set: {
-            position: [position.x, position.y],
+            roomId,
+            userId: socket.data.userId,
+            userName: socket.data.userName,
+            position: [x, y],
           },
           $setOnInsert: {
             socketId: socket.id,
@@ -703,29 +880,29 @@ io.on("connection", (socket) => {
 
       const avatar = {
         id: socket.id,
-        x: position.x,
-        y: position.y,
+        userId: socket.data.userId,
+        name: socket.data.userName,
+        x,
+        y,
       };
 
-      // Update existing clients.
-      socket.broadcast.emit("avatar-moved", avatar);
-      void broadcastConnectedUsers();
+      // Broadcast incrementally to other clients in the same room.
+      socket.to(roomId).emit("avatar-moved", avatar);
     } catch (error) {
       console.error("Failed to update avatar position:", error.message);
     }
   });
 
-  // Remove disconnected users and notify the remaining clients.
+  // Remove disconnected users and notify the remaining clients in the same room.
   socket.on("disconnect", async () => {
     console.log("User disconnected:", socket.id);
+    const roomId = getCurrentRoomId();
 
     try {
       await User.deleteOne({ socketId: socket.id });
-      socket.broadcast.emit("user-left", socket.id);
+      socket.to(roomId).emit("user-left", socket.id);
     } catch (error) {
       console.error("Failed to remove disconnected user:", error.message);
-    } finally {
-      void broadcastConnectedUsers();
     }
   });
 });

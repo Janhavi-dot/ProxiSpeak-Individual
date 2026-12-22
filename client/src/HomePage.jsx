@@ -1,8 +1,11 @@
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "./AuthContext.jsx";
 import "./HomePage.css";
 
 export default function HomePage() {
-    const navigate = useNavigate();
+  const navigate = useNavigate();
+  const { status } = useAuth();
+  const isAuthenticated = status === "authenticated";
 
   const scrollToSection = (sectionId) => {
     document.getElementById(sectionId)?.scrollIntoView({
@@ -25,16 +28,27 @@ export default function HomePage() {
         </div>
 
         <div className="home-nav-actions">
-          <button className="home-login" onClick={() => navigate("/login")}>
-          Log In
-          </button>
+          {isAuthenticated ? (
+            <button
+              className="home-signup"
+              onClick={() => navigate("/dashboard")}
+            >
+              Go to Dashboard →
+            </button>
+          ) : (
+            <>
+              <button className="home-login" onClick={() => navigate("/login")}>
+                Log In
+              </button>
 
-          <button
-           className="home-signup"
-           onClick={() => navigate("/signup")}
-         >
-           Sign Up
-        </button>
+              <button
+                className="home-signup"
+                onClick={() => navigate("/signup")}
+              >
+                Sign Up
+              </button>
+            </>
+          )}
         </div>
       </nav>
 
@@ -56,6 +70,22 @@ export default function HomePage() {
               conversations happen naturally. Get closer to your
               teammates and let the conversation begin.
             </p>
+
+            <div className="hero-actions">
+              <button
+                className="home-signup hero-button"
+                onClick={() => navigate(isAuthenticated ? "/dashboard" : "/signup")}
+              >
+                {isAuthenticated ? "Go to Dashboard" : "Get Started"}{" "}
+                <span aria-hidden="true">→</span>
+              </button>
+              <button
+                className="home-secondary-button"
+                onClick={() => scrollToSection("features")}
+              >
+                Explore Features
+              </button>
+            </div>
 
             <div className="hero-note">
               <span className="hero-note-dot" />
@@ -183,11 +213,12 @@ export default function HomePage() {
           </div>
 
           <button
-  className="home-signup cta-button"
-  onClick={() => navigate("/signup")}
->
-  Create an Account <span aria-hidden="true">→</span>
-</button>
+            className="home-signup cta-button"
+            onClick={() => navigate(isAuthenticated ? "/dashboard" : "/signup")}
+          >
+            {isAuthenticated ? "Open Dashboard" : "Create an Account"}{" "}
+            <span aria-hidden="true">→</span>
+          </button>
         </section>
       </main>
 
