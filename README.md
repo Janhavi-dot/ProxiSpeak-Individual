@@ -1,96 +1,177 @@
-# ProxiSpeak — Geospatial Proximity Audio Ecosystem
+# ProxiSpeak – Real-Time Virtual Office with Proximity-Based Audio
 
-A 2D virtual office where teammates move freely on an HTML5 Canvas and naturally fade into WebRTC voice conversations when within earshot (`100px`), complete with 3D stereo panning, audio-blocking obstacles, persistent rooms, and multi-instance Redis Pub/Sub scaling.
+ProxiSpeak is a real-time 2D virtual office platform designed to create an interactive and collaborative digital workspace. It enables users to navigate a shared virtual office through customizable avatars, interact with other connected participants, and experience proximity-aware communication.
 
-## Architecture
+Built using React, Node.js, Express.js, Socket.IO, MongoDB, and Redis, ProxiSpeak combines interactive Canvas rendering, real-time avatar synchronization, room-based collaboration, and spatial audio functionality to provide an immersive virtual office experience.
 
-- **Frontend (`client/`):** React 19, Vite, React Router 7, HTML5 Canvas (60 FPS `requestAnimationFrame` + HiDPI offscreen caching), WebRTC, Web Audio API (`BiquadFilterNode` + `PannerNode` + `GainNode`), Socket.IO client.
-- **Backend (`server/`):** Node.js, Express 5, MongoDB + Mongoose (`$near` + `2d` geospatial index), Socket.IO with JWT auth & Redis Pub/Sub adapter, bcryptjs.
+---
+
+## Key Features
+
+### 1. Interactive 2D Virtual Office
+- Canvas-based virtual office environment.
+- Keyboard-controlled avatar movement.
+- Interactive office floor plan and workspace rendering.
+- Real-time visual representation of connected users.
+- Shared virtual environment for multiple participants.
+
+### 2. Real-Time Avatar Synchronization
+- Socket.IO-based real-time communication.
+- Live broadcasting of avatar position updates.
+- Synchronization of avatar movements across connected clients.
+- Dynamic updates when participants move within the virtual workspace.
+- Handling of user connection and disconnection events.
+
+### 3. Room-Based Collaboration
+- Organized virtual office and room structure.
+- Dedicated room and office data models.
+- Persistent room and office information using MongoDB.
+- Functionality for joining virtual office spaces.
+- Structured workspace management for collaboration.
+
+### 4. Proximity-Based Audio
+- Spatial audio functionality based on participant positions.
+- Proximity-aware audio processing.
+- Client-side spatial audio module.
+- Audio interaction designed around the relative positions of avatars.
+
+### 5. Scalable Real-Time Infrastructure
+- Socket.IO for bidirectional client-server communication.
+- Redis integration using the Socket.IO Redis Adapter.
+- Redis Pub/Sub for distributing real-time events across backend instances.
+- MongoDB Atlas for persistent application data.
+- Modular backend architecture using Express.js.
+
+### 6. Reliability and Testing
+- Modular middleware architecture.
+- Request rate-limiting functionality.
+- Environment-based application configuration.
+- Automated tests for selected backend functionality.
+
+---
+
+##  Architecture
+
+ProxiSpeak follows a modular client-server architecture integrating a React frontend, Node.js backend, MongoDB Atlas database, and Redis-based real-time communication infrastructure.
+
+### System Architecture
+
+![ProxiSpeak System Architecture](docs/proxispeak-architecture.png)
+
+### Architecture Components
+
+| Layer | Technology | Responsibility |
+|---|---|---|
+| Frontend | React 19, Vite | User interface and application rendering |
+| Virtual Environment | HTML Canvas | Office rendering and avatar movement |
+| Real-Time Communication | Socket.IO | Live avatar synchronization |
+| Spatial Audio | JavaScript | Proximity-aware audio processing |
+| Backend | Node.js, Express.js | Server-side application logic |
+| Database | MongoDB Atlas, Mongoose | Persistent application data |
+| Event Distribution | Redis | Real-time event distribution |
+| Infrastructure | Docker | Redis container management |
+##  Technology Stack
+
+### Frontend
+- React 19
+- Vite
+- JavaScript
+- HTML Canvas
+- CSS
+- Socket.IO Client
+
+### Backend
+- Node.js
+- Express.js
+- Socket.IO
+- Mongoose
+
+### Database and Infrastructure
+- MongoDB Atlas
+- Redis
+- Docker
+- Socket.IO Redis Adapter
+
+### Development and Testing
+- Git and GitHub
+- Visual Studio Code
+- npm
+- Node.js testing tools
+
+---
+
+##  Repository Structure
 
 ```text
-client/
-  src/
-    App.jsx             # Virtual office room, Socket.IO, WebRTC & Web Audio mixer
-    AuthContext.jsx     # Shared auth state & /api/auth/me check
-    config.js           # Env-driven API_URL and STUN/TURN ICE_SERVERS
-    Dashboard.jsx       # Create/join offices, copy Office ID, tasks, theme toggle
-    HomePage.jsx        # Landing page with auth-aware CTAs
-    Login.jsx           # Login form with deep-link redirect support
-    NotFound.jsx        # 404 page
-    OfficeCanvas.jsx    # 60 FPS HiDPI canvas, room layout & obstacle rendering
-    ProtectedRoute.jsx  # Route guard preserving target URL
-    SignUp.jsx          # Registration form
-    spatialAudio.js     # Obstacle line-of-sight clipping & spatial gain math
-
-server/
-  server.js             # Entrypoint: env validation, security headers, DB + Redis, graceful shutdown
-  middleware/
-    auth.js             # JWT verification & room membership guard
-    rateLimit.js        # Fixed-window rate limiter for auth & join routes
-  models/
-    Account.js          # User accounts
-    office.js           # Persistent offices & shareable Office IDs
-    Room.js             # Room layouts, furniture & audio-blocking obstacles
-    User.js             # Live avatar positions (2d geospatial index, room-scoped)
-  routes/
-    auth.js             # /api/auth/{signup,login,me}
-    offices.js          # /api/offices, /room/:roomId/members, /:officeId/join
-    rooms.js            # /api/room (GET/PUT with membership auth)
-  sockets/
-    index.js            # JWT Socket.IO auth, room isolation, $near proximity, WebRTC relay
-  tests/
-    rateLimit.test.js
-    spatialAudio.test.js
+ProxiSpeak-Individual/
+│
+├── client/
+│   ├── public/
+│   │   └── favicon.svg
+│   │
+│   ├── src/
+│   │   ├── App.jsx
+│   │   ├── AuthContext.jsx
+│   │   ├── config.js
+│   │   ├── Dashboard.jsx
+│   │   ├── Dashboard.css
+│   │   ├── Auth.css
+│   │   ├── HomePage.jsx
+│   │   ├── HomePage.css
+│   │   ├── JoinOffice.jsx
+│   │   ├── NotFound.jsx
+│   │   ├── OfficeCanvas.jsx
+│   │   ├── ProtectedRoute.jsx
+│   │   ├── SignUp.jsx
+│   │   ├── spatialAudio.js
+│   │   ├── main.jsx
+│   │   └── style.css
+│   │
+│   ├── .env.example
+│   ├── .gitignore
+│   ├── index.html
+│   ├── package.json
+│   ├── package-lock.json
+│   └── vite.config.js
+│
+├── server/
+│   ├── middleware/
+│   │   ├── auth.js
+│   │   └── rateLimit.js
+│   │
+│   ├── models/
+│   │   ├── Account.js
+│   │   ├── office.js
+│   │   ├── Room.js
+│   │   └── User.js
+│   │
+│   ├── routes/
+│   │   ├── auth.js
+│   │   ├── offices.js
+│   │   └── rooms.js
+│   │
+│   ├── sockets/
+│   │   └── index.js
+│   │
+│   ├── tests/
+│   │   ├── rateLimit.test.js
+│   │   └── spatialAudio.test.js
+│   │
+│   ├── .env.example
+│   ├── package.json
+│   ├── package-lock.json
+│   └── server.js
+│
+├── .gitignore
+└── README.md
 ```
 
-## Prerequisites
+---
 
-- Node.js 20+
-- MongoDB running locally or remotely
-- Redis running locally or remotely
+##  Project
 
-## Environment Setup
+**ProxiSpeak – Individual Project**
 
-1. Copy the backend example file and fill in your values:
-   ```bash
-   cp server/.env.example server/.env
-   ```
-   Required backend variables: `MONGODB_URI`, `JWT_SECRET`, `REDIS_URL`.  
-   Optional: `PORT` (default `5000`), `CLIENT_ORIGIN` (default `http://localhost:5173`, supports comma-separated origins).
+Developed using React, Node.js, Express.js, Socket.IO, MongoDB, and Redis.
 
-2. Copy the frontend example file if connecting to a non-local backend or configuring TURN:
-   ```bash
-   cp client/.env.example client/.env
-   ```
-
-## Running Locally
-
-```bash
-# Terminal 1 — Backend (with auto-reload)
-cd server
-npm install
-npm run dev
-
-# Terminal 2 — Frontend
-cd client
-npm install
-npm run dev
-```
-
-Frontend runs at `http://localhost:5173`, backend at `http://localhost:5000`.
-
-## Scripts
-
-- **Server:** `npm run dev`, `npm start`, `npm test`
-- **Client:** `npm run dev`, `npm run build`, `npm run preview`
-
-## Routes
-
-| Route | Auth | Purpose |
-| --- | --- | --- |
-| `/` | Public | Landing page (auth-aware CTAs) |
-| `/login` | Public | Sign in (preserves deep links) |
-| `/signup` | Public | Register account |
-| `/dashboard` | Protected | Manage/create/join offices, copy Office IDs, tasks, dark mode |
-| `/office/:roomId` | Protected | Interactive 2D office & proximity audio (`main-office` for shared default) |
-| `/office` | Protected | Alias for `/office/main-office` (also accepts `?roomId=...`) |
+**Repository:** [ProxiSpeak-Individual](https://github.com/Janhavi-dot/ProxiSpeak-Individual)
