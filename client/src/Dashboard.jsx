@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useAuth } from "./AuthContext.jsx";
+import { API_URL } from "./config.js";
 import "./Dashboard.css";
 
 const DEFAULT_TASKS = [
@@ -31,8 +32,10 @@ function loadSavedTasks() {
 export default function Dashboard() {
   const { user, token, logout } = useAuth();
   const [offices, setOffices] = useState([]);
+  const [publicOffices, setPublicOffices] = useState([]);
   const [loadingOffices, setLoadingOffices] = useState(true);
   const [officeError, setOfficeError] = useState("");
+  const [joiningPublicId, setJoiningPublicId] = useState("");
   const [showCreateOffice, setShowCreateOffice] = useState(false);
   const [officeName, setOfficeName] = useState("");
   const [officeDescription, setOfficeDescription] = useState("");
@@ -48,6 +51,7 @@ export default function Dashboard() {
     () => localStorage.getItem(THEME_STORAGE_KEY) === "dark"
   );
   const [copiedOfficeId, setCopiedOfficeId] = useState("");
+  const [copiedLinkId, setCopiedLinkId] = useState("");
 
   const navigate = useNavigate();
 
@@ -91,22 +95,48 @@ export default function Dashboard() {
     }
   };
 
+  const handleCopyInviteLink = async (officeId) => {
+    if (!officeId) return;
+    const inviteUrl = `${window.location.origin}/join/${encodeURIComponent(officeId)}`;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopiedLinkId(officeId);
+      window.setTimeout(() => {
+        setCopiedLinkId((current) => (current === officeId ? "" : current));
+      }, 1800);
+    } catch (error) {
+      console.error("Failed to copy invite link:", error);
+    }
+  };
+
   useEffect(() => {
     const fetchOffices = async () => {
       try {
-        const response = await fetch("http://localhost:5000/api/offices", {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
+        const [myRes, publicRes] = await Promise.all([
+          fetch(`${API_URL}/api/offices`, {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }),
+          fetch(`${API_URL}/api/offices/public`, {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }),
+        ]);
 
-        const data = await response.json();
+        const data = await myRes.json();
 
-        if (!response.ok) {
+        if (!myRes.ok) {
           throw new Error(data.message || "Failed to load offices.");
         }
 
         setOffices(data.offices || []);
+
+        if (publicRes.ok) {
+          const publicData = await publicRes.json();
+          setPublicOffices(publicData.offices || []);
+        }
       } catch (error) {
         console.error("Error fetching offices:", error);
         setOfficeError(error.message);
@@ -123,6 +153,36 @@ export default function Dashboard() {
     navigate("/login", { replace: true });
   };
 
+  const handleJoinPublicOffice = async (office) => {
+    if (!office?.officeId) return;
+    setJoiningPublicId(office.officeId);
+
+    try {
+      const response = await fetch(
+        `${API_URL}/api/offices/${encodeURIComponent(office.officeId)}/join`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok && !(response.status === 400 && data.message?.includes("already"))) {
+        throw new Error(data.message || "Unable to join office.");
+      }
+
+      const targetRoomId = data.office?.roomId || office.roomId;
+      navigate(`/office/${encodeURIComponent(targetRoomId)}`);
+    } catch (error) {
+      console.error("Join public office error:", error);
+      setOfficeError(error.message);
+    } finally {
+      setJoiningPublicId("");
+    }
+  };
+
   const handleJoinOffice = async () => {
     if (!joinOfficeId.trim()) {
       setJoinOfficeError("Please enter an Office ID.");
@@ -133,10 +193,8 @@ export default function Dashboard() {
     setJoinOfficeError("");
 
     try {
-      const token = localStorage.getItem("token");
-
       const response = await fetch(
-        `http://localhost:5000/api/offices/${encodeURIComponent(
+        `${API_URL}/api/offices/${encodeURIComponent(
           joinOfficeId.trim()
         )}/join`,
         {
@@ -153,20 +211,23 @@ export default function Dashboard() {
         throw new Error(data.message || "Unable to join office.");
       }
 
-      const officesResponse = await fetch("http://localhost:5000/api/offices", {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      const officesData = await officesResponse.json();
-
-      if (officesResponse.ok) {
-        setOffices(officesData.offices || []);
+      if (data.office) {
+        setOffices((previous) => {
+          const exists = previous.some((item) => item._id === data.office._id);
+          return exists ? previous : [data.office, ...previous];
+        });
+        setPublicOffices((previous) =>
+          previous.filter((item) => item._id !== data.office._id)
+        );
       }
 
       setShowJoinOffice(false);
       setJoinOfficeId("");
+
+      // Drop the user straight into the office they just joined.
+      if (data.office?.roomId) {
+        navigate(`/office/${encodeURIComponent(data.office.roomId)}`);
+      }
     } catch (error) {
       setJoinOfficeError(error.message);
     } finally {
@@ -181,9 +242,7 @@ export default function Dashboard() {
     setCreateOfficeError("");
 
     try {
-      const token = localStorage.getItem("token");
-
-      const response = await fetch("http://localhost:5000/api/offices", {
+      const response = await fetch(`${API_URL}/api/offices`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -202,21 +261,25 @@ export default function Dashboard() {
         throw new Error(data.message || "Failed to create office.");
       }
 
-      const officesResponse = await fetch("http://localhost:5000/api/offices", {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
+      if (data.office) {
+        setOffices((previous) => [data.office, ...previous]);
+      } else {
+        const officesResponse = await fetch(`${API_URL}/api/offices`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
 
-      const officesData = await officesResponse.json();
+        const officesData = await officesResponse.json();
 
-      if (!officesResponse.ok) {
-        throw new Error(
-          officesData.message || "Office created, but refresh failed."
-        );
+        if (!officesResponse.ok) {
+          throw new Error(
+            officesData.message || "Office created, but refresh failed."
+          );
+        }
+
+        setOffices(officesData.offices || []);
       }
-
-      setOffices(officesData.offices || []);
 
       setOfficeName("");
       setOfficeDescription("");
@@ -271,7 +334,7 @@ export default function Dashboard() {
         <div className="sidebar-bottom">
           <div className="sidebar-profile">
             <div className="profile-avatar">{userInitial}</div>
-            <div>
+            <div className="sidebar-profile-text">
               <strong>{userName}</strong>
               <small>{userEmail || "Workspace Member"}</small>
             </div>
@@ -291,7 +354,20 @@ export default function Dashboard() {
       <main className="dashboard-content">
         {/* Top Bar */}
         <header className="dashboard-topbar">
+          <div className="dashboard-topbar-left">
+            <span className="dashboard-page-title">Workspace Overview</span>
+            <span className="dashboard-date">
+              {new Date().toLocaleDateString(undefined, {
+                weekday: "short",
+                month: "short",
+                day: "numeric",
+              })}
+            </span>
+          </div>
           <div className="dashboard-top-actions">
+            <Link to="/office/main-office" className="topbar-office-link">
+              Enter Main Office →
+            </Link>
             <button
               className="theme-button"
               type="button"
@@ -347,7 +423,7 @@ export default function Dashboard() {
                   </button>
 
                   <button
-                    className="create-office-button"
+                    className="secondary-office-button"
                     type="button"
                     onClick={() => {
                       setJoinOfficeError("");
@@ -366,8 +442,28 @@ export default function Dashboard() {
                 <p className="office-error">{officeError}</p>
               ) : offices.length === 0 ? (
                 <div className="empty-offices">
-                  <p>You haven't joined or created any offices yet.</p>
-                  <p>Create your first persistent workspace to get started!</p>
+                  <p>You haven&apos;t joined or created any offices yet.</p>
+                  <p>Create your first workspace or join a teammate using their Office ID.</p>
+                  <div className="empty-cta-row">
+                    <button
+                      type="button"
+                      className="create-office-button"
+                      onClick={() => setShowCreateOffice(true)}
+                    >
+                      + Create Your First Office
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-office-button"
+                      onClick={() => {
+                        setJoinOfficeError("");
+                        setJoinOfficeId("");
+                        setShowJoinOffice(true);
+                      }}
+                    >
+                      Join with Office ID
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="offices-list">
@@ -383,7 +479,10 @@ export default function Dashboard() {
                             {office.visibility}
                           </span>
                           <span className="office-member-count">
-                            {office.members?.length || 1} member(s)
+                            {office.members?.length || 1}{" "}
+                            {(office.members?.length || 1) === 1
+                              ? "member"
+                              : "members"}
                           </span>
                           {office.officeId && (
                             <span className="office-id-badge">
@@ -395,7 +494,16 @@ export default function Dashboard() {
                               >
                                 {copiedOfficeId === office.officeId
                                   ? "Copied"
-                                  : "Copy"}
+                                  : "Copy ID"}
+                              </button>
+                              <button
+                                type="button"
+                                className="copy-office-id-button copy-link-variant"
+                                onClick={() => handleCopyInviteLink(office.officeId)}
+                              >
+                                {copiedLinkId === office.officeId
+                                  ? "Link Copied!"
+                                  : "Copy Link"}
                               </button>
                             </span>
                           )}
@@ -418,6 +526,50 @@ export default function Dashboard() {
                 </div>
               )}
             </section>
+
+            {/* Discover Public Offices */}
+            {publicOffices.length > 0 && (
+              <section className="dashboard-panel offices-panel">
+                <div className="panel-heading">
+                  <div>
+                    <h2>Discover Public Offices</h2>
+                    <p>Open workspaces you can join in one click</p>
+                  </div>
+                </div>
+
+                <div className="offices-list">
+                  {publicOffices.map((office) => (
+                    <article className="office-card" key={office._id}>
+                      <div className="office-card-info">
+                        <h3>{office.name}</h3>
+                        <p>{office.description || `Hosted by ${office.ownerName}`}</p>
+                        <div className="office-card-meta">
+                          <span className="office-visibility">public</span>
+                          <span className="office-member-count">
+                            Host: {office.ownerName}
+                          </span>
+                          <span className="office-member-count">
+                            {office.memberCount}{" "}
+                            {office.memberCount === 1 ? "member" : "members"}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        className="create-office-button"
+                        type="button"
+                        disabled={joiningPublicId === office.officeId}
+                        onClick={() => handleJoinPublicOffice(office)}
+                      >
+                        {joiningPublicId === office.officeId
+                          ? "Joining..."
+                          : "Join & Enter →"}
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
 
             {/* Tasks */}
             <section className="dashboard-panel task-panel" id="tasks">
@@ -509,6 +661,17 @@ export default function Dashboard() {
               <div className="workspace-status">
                 <span>●</span> Ready to connect
               </div>
+
+              <Link
+                to={
+                  offices[0]?.roomId
+                    ? `/office/${encodeURIComponent(offices[0].roomId)}`
+                    : "/office/main-office"
+                }
+                className="dashboard-primary-button full-button"
+              >
+                {offices[0] ? `Enter ${offices[0].name} →` : "Open Virtual Office →"}
+              </Link>
             </section>
           </aside>
         </div>
