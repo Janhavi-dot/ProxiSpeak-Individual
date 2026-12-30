@@ -23,7 +23,9 @@ export default function App() {
   const [status, setStatus] = useState("Connecting...");
   const [officeInfo, setOfficeInfo] = useState(null);
   const [officeMembers, setOfficeMembers] = useState([]);
+  const [accessError, setAccessError] = useState("");
   const [copiedOfficeId, setCopiedOfficeId] = useState(false);
+  const [copiedInviteLink, setCopiedInviteLink] = useState(false);
   const [avatarPosition, setAvatarPosition] = useState({
     x: 500,
     y: 590,
@@ -119,12 +121,13 @@ export default function App() {
 
     peer.onconnectionstatechange = () => {
       if (peer.connectionState === "failed") {
-        setAudioStatus("Audio connection failed. Move closer and retry.");
+        setAudioStatus("Audio connection failed. Retrying when nearby...");
+        closePeer(peerId);
       }
     };
 
     return peer;
-  }, []);
+  }, [closePeer]);
 
   const refreshNearbyUsers = useCallback(() => {
     if (!socket.connected) return;
@@ -216,30 +219,48 @@ export default function App() {
 
     let cancelled = false;
 
-    fetch(`${API_URL}/api/offices/room/${encodeURIComponent(roomId)}/members`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    })
-      .then((response) => {
-        if (!response.ok) return null;
-        return response.json();
-      })
-      .then((data) => {
-        if (cancelled || !data) return;
-        setOfficeInfo(data.office || null);
-        setOfficeMembers(Array.isArray(data.members) ? data.members : []);
-      })
-      .catch(() => {
-        if (cancelled) return;
+  const fetchOfficeMembers = useCallback(async () => {
+    if (!token || roomId === "main-office") {
+      setOfficeInfo(null);
+      setOfficeMembers([]);
+      setAccessError("");
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        `${API_URL}/api/offices/room/${encodeURIComponent(roomId)}/members`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      if (response.status === 403 || response.status === 404) {
+        const errData = await response.json().catch(() => ({}));
         setOfficeInfo(null);
         setOfficeMembers([]);
-      });
+        setAccessError(
+          errData.message || "You are not a member of this office."
+        );
+        return;
+      }
 
-    return () => {
-      cancelled = true;
-    };
+      if (!response.ok) return;
+
+      const data = await response.json();
+      setAccessError("");
+      setOfficeInfo(data.office || null);
+      setOfficeMembers(Array.isArray(data.members) ? data.members : []);
+    } catch {
+      // Keep existing state on transient errors.
+    }
   }, [roomId, token]);
+
+  useEffect(() => {
+    void fetchOfficeMembers();
+  }, [fetchOfficeMembers]);
 
   const handleCopyOfficeId = useCallback(async () => {
     if (!officeInfo?.officeId) return;
@@ -249,6 +270,18 @@ export default function App() {
       window.setTimeout(() => setCopiedOfficeId(false), 1800);
     } catch (error) {
       console.error("Failed to copy Office ID:", error);
+    }
+  }, [officeInfo?.officeId]);
+
+  const handleCopyInviteLink = useCallback(async () => {
+    if (!officeInfo?.officeId) return;
+    const inviteUrl = `${window.location.origin}/join/${encodeURIComponent(officeInfo.officeId)}`;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopiedInviteLink(true);
+      window.setTimeout(() => setCopiedInviteLink(false), 1800);
+    } catch (error) {
+      console.error("Failed to copy invite link:", error);
     }
   }, [officeInfo?.officeId]);
 
@@ -392,6 +425,12 @@ export default function App() {
       setAudioStatus(message || "Audio signaling error");
     };
 
+    const onOfficeMembersUpdated = ({ roomId: updatedRoomId } = {}) => {
+      if (!updatedRoomId || updatedRoomId === roomId) {
+        void fetchOfficeMembers();
+      }
+    };
+
     socket.on("connect", onConnect);
     socket.on("connect_error", onConnectError);
     socket.on("disconnect", onDisconnect);
@@ -401,6 +440,7 @@ export default function App() {
     socket.on("webrtc-answer", onAnswer);
     socket.on("webrtc-ice-candidate", onCandidate);
     socket.on("webrtc-error", onWebRTCError);
+    socket.on("office-members-updated", onOfficeMembersUpdated);
 
     socket.auth = { token: localStorage.getItem("token") };
     socket.connect();
@@ -418,6 +458,7 @@ export default function App() {
       socket.off("webrtc-answer", onAnswer);
       socket.off("webrtc-ice-candidate", onCandidate);
       socket.off("webrtc-error", onWebRTCError);
+      socket.off("office-members-updated", onOfficeMembersUpdated);
       socket.disconnect();
 
       localStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -434,7 +475,7 @@ export default function App() {
       setRemoteStreams({});
       setOtherAvatars({});
     };
-  }, [roomId, clearAllAudioNodes, closePeer, createPeer, refreshNearbyUsers]);
+  }, [roomId, clearAllAudioNodes, closePeer, createPeer, fetchOfficeMembers, refreshNearbyUsers]);
 
   useEffect(() => {
     Object.entries(remoteStreams).forEach(([id, stream]) => {
@@ -557,131 +598,205 @@ export default function App() {
     return memberId !== currentUser?.id && !onlineUserIds.has(memberId);
   });
 
+  const nearbyCount = Object.values(otherAvatars).filter(
+    (member) =>
+      Math.hypot(member.x - avatarPosition.x, member.y - avatarPosition.y) <=
+      AUDIO_RANGE
+  ).length;
+  const isConnectionError =
+    status.toLowerCase().includes("failed") || status === "Disconnected";
+
+  if (accessError) {
+    return (
+      <div className="office-page-shell">
+        <main className="app">
+          <section className="office-access-card">
+            <h2>Can&apos;t enter this office yet</h2>
+            <p>{accessError}</p>
+            <p className="office-access-hint">
+              Ask the owner to share their <strong>Invite Link</strong> or{" "}
+              <strong>Office ID</strong>, then join from your Dashboard.
+            </p>
+            <Link to="/dashboard" className="mic-toggle-button" style={{ textDecoration: "none" }}>
+              ← Back to Dashboard
+            </Link>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
   return (
-    <main className="app">
-      <header className="app-header">
-        <div className="app-header-left">
-          <Link to="/dashboard" className="office-back-link">
-            ← Dashboard
-          </Link>
-          <div>
-            <h1>{officeInfo?.name || "ProxiSpeak"}</h1>
-            <p>
-              {officeInfo
-                ? "Shared Virtual Workspace"
-                : "Main Virtual Office · Proximity Audio"}
-            </p>
-          </div>
-        </div>
-
-        <div className="app-header-right">
-          {officeInfo?.officeId && (
-            <div className="office-header-id">
-              ID: <code>{officeInfo.officeId}</code>
-              <button type="button" onClick={handleCopyOfficeId}>
-                {copiedOfficeId ? "Copied" : "Copy"}
-              </button>
+    <div className="office-page-shell">
+      <main className="app">
+        <header className="app-header">
+          <div className="app-header-left">
+            <Link to="/dashboard" className="office-back-link">
+              ← Dashboard
+            </Link>
+            <div>
+              <h1>{officeInfo?.name || "Main Virtual Office"}</h1>
+              <p>
+                {officeInfo
+                  ? `${officeInfo.visibility === "public" ? "Public" : "Private"} workspace · ${officeMembers.length} ${officeMembers.length === 1 ? "member" : "members"}`
+                  : "Shared spatial audio workspace"}
+              </p>
             </div>
-          )}
-          <div className="connection-status">
-            <span className={status === "Connected" ? "status-dot online" : "status-dot"} />
-            {status}
           </div>
-        </div>
-      </header>
 
-      <section className="office-section">
-        <div className="section-heading">
-          <div>
-            <h2>{officeInfo?.name || "Virtual Office"}</h2>
-            <p>
-              {officeInfo?.visibility
-                ? `${officeInfo.visibility} workspace · ${officeMembers.length} member(s)`
-                : "Walk near teammates to start a spatial audio conversation"}
+          <div className="app-header-right">
+            {officeInfo?.officeId && (
+              <div className="office-header-id">
+                <span>ID:</span> <code>{officeInfo.officeId}</code>
+                <button type="button" onClick={handleCopyOfficeId}>
+                  {copiedOfficeId ? "Copied" : "Copy ID"}
+                </button>
+                <button
+                  type="button"
+                  className="copy-invite-button"
+                  onClick={handleCopyInviteLink}
+                >
+                  {copiedInviteLink ? "Link Copied!" : "Invite Link"}
+                </button>
+              </div>
+            )}
+            <div
+              className={
+                isConnectionError
+                  ? "connection-status is-error"
+                  : "connection-status"
+              }
+            >
+              <span
+                className={
+                  status === "Connected"
+                    ? "status-dot online"
+                    : isConnectionError
+                    ? "status-dot error"
+                    : "status-dot"
+                }
+              />
+              {status}
+            </div>
+          </div>
+        </header>
+
+        <section className="office-section">
+          <div className="section-heading">
+            <div>
+              <h2>Shared Floor Plan</h2>
+              <p>
+                {officeInfo?.description ||
+                  "Walk near teammates to start a spatial audio conversation"}
+              </p>
+            </div>
+            <span className="avatar-badge">
+              {1 + Object.keys(otherAvatars).length} online
+            </span>
+          </div>
+
+          <div className="office-layout">
+            <div className="canvas-container">
+              <OfficeCanvas
+                roomId={roomId}
+                onPositionChange={handlePositionChange}
+                onRoomLayoutChange={handleRoomLayoutChange}
+                otherAvatars={otherAvatars}
+                roomObstacles={roomObstacles}
+              />
+            </div>
+
+            <aside className="members-panel">
+              <h3>
+                Members ({officeMembers.length || 1 + Object.keys(otherAvatars).length})
+              </h3>
+
+              <div className="member-item">
+                <span className="member-status-dot"></span>
+                <span className="member-name">
+                  {currentUser?.name ? `${currentUser.name} (You)` : "You"}
+                </span>
+              </div>
+
+              {Object.entries(otherAvatars).map(([id, member], index) => {
+                const distance = Math.hypot(
+                  member.x - avatarPosition.x,
+                  member.y - avatarPosition.y
+                );
+                const isNearby = distance <= AUDIO_RANGE;
+
+                return (
+                  <div className="member-item" key={id}>
+                    <span
+                      className="member-status-dot"
+                      title={isNearby ? "In audio range" : "Out of audio range"}
+                    ></span>
+                    <span className="member-name">
+                      {member.name || `Member ${index + 1}`}
+                    </span>
+                    {isNearby && <span className="member-nearby-tag">Nearby</span>}
+                  </div>
+                );
+              })}
+
+              {offlineMembers.length > 0 && (
+                <>
+                  <p className="members-group-label">Offline</p>
+                  {offlineMembers.map((member) => (
+                    <div className="member-item offline" key={member._id}>
+                      <span className="member-status-dot offline"></span>
+                      <span className="member-name">{member.name}</span>
+                    </div>
+                  ))}
+                </>
+              )}
+            </aside>
+          </div>
+
+          <div className="canvas-footer-bar">
+            <p className="canvas-note">
+              Move with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or{" "}
+              <kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd>
             </p>
+            <span className="coords-pill">
+              X {avatarPosition.x} · Y {avatarPosition.y}
+            </span>
           </div>
-          <span className="avatar-badge">
-            {1 + Object.keys(otherAvatars).length} online
-          </span>
-        </div>
 
-        <div className="office-layout">
-  <div className="canvas-container">
-    <OfficeCanvas
-      roomId={roomId}
-      onPositionChange={handlePositionChange}
-      onRoomLayoutChange={handleRoomLayoutChange}
-      otherAvatars={otherAvatars}
-    />
-  </div>
+          <div className="audio-controls">
+            <div className="audio-controls-left">
+              <button
+                type="button"
+                className={
+                  micEnabled ? "mic-toggle-button is-active" : "mic-toggle-button"
+                }
+                onClick={toggleMicrophone}
+              >
+                <span className={micEnabled ? "mic-dot live" : "mic-dot"} />
+                {micEnabled ? "Turn microphone off" : "Enable microphone"}
+              </button>
+              <p className="audio-status-text">{audioStatus}</p>
+            </div>
+            <span className="audio-range-hint">
+              {nearbyCount > 0
+                ? `${nearbyCount} teammate${nearbyCount === 1 ? "" : "s"} in earshot (≤${AUDIO_RANGE}px)`
+                : `Walk within ${AUDIO_RANGE}px of a teammate to talk`}
+            </span>
+          </div>
 
-  <aside className="members-panel">
-    <h3>Members ({officeMembers.length || 1 + Object.keys(otherAvatars).length})</h3>
-
-    <div className="member-item">
-      <span className="member-status-dot"></span>
-      <span>{currentUser?.name ? `${currentUser.name} (You)` : "You"}</span>
+          {Object.entries(remoteStreams).map(([id]) => (
+            <audio
+              key={id}
+              ref={(element) => {
+                remoteAudioRefs.current[id] = element;
+              }}
+              autoPlay
+              playsInline
+            />
+          ))}
+        </section>
+      </main>
     </div>
-
-    {Object.entries(otherAvatars).map(([id, member], index) => {
-      const distance = Math.hypot(
-        member.x - avatarPosition.x,
-        member.y - avatarPosition.y
-      );
-      const isNearby = distance <= AUDIO_RANGE;
-
-      return (
-        <div className="member-item" key={id}>
-          <span
-            className="member-status-dot"
-            title={isNearby ? "In audio range" : "Out of audio range"}
-          ></span>
-          <span>
-            {member.name || `Member ${index + 1}`}
-            {isNearby ? " (nearby)" : ""}
-          </span>
-        </div>
-      );
-    })}
-
-    {offlineMembers.length > 0 && (
-      <>
-        <p className="members-group-label">Offline</p>
-        {offlineMembers.map((member) => (
-          <div className="member-item offline" key={member._id}>
-            <span className="member-status-dot offline"></span>
-            <span>{member.name}</span>
-          </div>
-        ))}
-      </>
-    )}
-  </aside>
-</div>
-
-        <p className="canvas-note">
-          Your position: X {avatarPosition.x}, Y {avatarPosition.y}
-          {" · Use WASD or arrow keys to move"}
-        </p>
-
-        <div className="audio-controls">
-          <button type="button" onClick={toggleMicrophone}>
-            {micEnabled ? "Turn microphone off" : "Enable microphone"}
-          </button>
-          <p>Audio: {audioStatus}</p>
-        </div>
-
-        {Object.entries(remoteStreams).map(([id]) => (
-          <audio
-            key={id}
-            ref={(element) => {
-              remoteAudioRefs.current[id] = element;
-            }}
-            autoPlay
-            playsInline
-          />
-        ))}
-      </section>
-    </main>
   );
 }
 

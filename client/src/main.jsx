@@ -12,6 +12,7 @@ import HomePage from "./HomePage.jsx";
 import Login from "./Login.jsx";
 import Signup from "./SignUp.jsx";
 import Dashboard from "./Dashboard.jsx";
+import JoinOffice from "./JoinOffice.jsx";
 import NotFound from "./NotFound.jsx";
 import "./style.css";
 
@@ -45,6 +46,14 @@ createRoot(document.getElementById("app")).render(
             element={
               <ProtectedRoute>
                 <Dashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/join/:officeId"
+            element={
+              <ProtectedRoute>
+                <JoinOffice />
               </ProtectedRoute>
             }
           />

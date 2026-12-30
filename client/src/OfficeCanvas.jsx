@@ -989,19 +989,23 @@ drawFrame();
   return (
   <>
     <div className="office-canvas-toolbar">
-  {layoutMessage && (
-    <span className="layout-status-message" role="status">
-      {layoutMessage}
-    </span>
-  )}
-  <button
-    className="save-layout-button"
-    onClick={saveRoomLayout}
-    disabled={!roomLayout || isSaving}
-  >
-    {isSaving ? "Saving..." : "Save Layout"}
-  </button>
-</div>
+      <span className="toolbar-label">Floor Plan · {CANVAS_WIDTH} × {CANVAS_HEIGHT}</span>
+      <div className="toolbar-actions">
+        {layoutMessage && (
+          <span className="layout-status-message" role="status">
+            {layoutMessage}
+          </span>
+        )}
+        <button
+          type="button"
+          className="save-layout-button"
+          onClick={saveRoomLayout}
+          disabled={!roomLayout || isSaving}
+        >
+          {isSaving ? "Saving..." : "Save Layout"}
+        </button>
+      </div>
+    </div>
 
     <canvas
       ref={canvasRef}
