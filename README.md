@@ -164,14 +164,3 @@ ProxiSpeak-Individual/
 │
 ├── .gitignore
 └── README.md
-```
-
----
-
-##  Project
-
-**ProxiSpeak – Individual Project**
-
-Developed using React, Node.js, Express.js, Socket.IO, MongoDB, and Redis.
-
-**Repository:** [ProxiSpeak-Individual](https://github.com/Janhavi-dot/ProxiSpeak-Individual)
